@@ -1,0 +1,41 @@
+# Run with:  PIGEONPOST_API_KEY=choose-a-long-random-value docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pigeonpost
+      POSTGRES_USER: pigeonpost
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-pigeonpost}
+    volumes:
+      - pigeon-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pigeonpost -d pigeonpost"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/pigeonpost
+      DB_USER: pigeonpost
+      DB_PASSWORD: ${DB_PASSWORD:-pigeonpost}
+      # Required: compose refuses to start without it
+      PIGEONPOST_API_KEY: ${PIGEONPOST_API_KEY:?Set PIGEONPOST_API_KEY}
+    # Bound to localhost; put Caddy or Nginx in front for HTTPS
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+volumes:
+  pigeon-db:
