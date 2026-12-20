@@ -1,0 +1,26 @@
+# Secrets and local config - never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+secrets/
+application-local.yml
+application-local.properties
+application-*.local.yml
+docker-compose.override.yml
+
+# Build output
+target/
+build/
+*.log
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
