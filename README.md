@@ -45,7 +45,8 @@ Leave it `false` in production.
 
 Open the app's root URL (for example `http://localhost:8080/`) for a public page with an interactive demo and the
 API reference. It is a single static file in `src/main/resources/static`. The demo runs in a simulated mode with no
-key needed, or in a live mode that calls the real API with a key you paste in (kept in the tab's memory only).
+key needed (with "Watch it run" and "Watch a failure and replay" buttons that fill in the data and play the
+whole flow with captions), or in a live mode that calls the real API with a key you paste in (kept in the tab's memory only).
 Only `GET /`, `/index.html` and `/favicon.svg` are public. Everything under `/api` still needs the key.
 
 ## Try it
