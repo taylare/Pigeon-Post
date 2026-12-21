@@ -266,6 +266,7 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
             <a href="#/deliveries" data-nav="deliveries">Deliveries</a>
             <a href="#/deliveries?status=DEAD" data-nav="dead">Dead letters <span class="badge" id="deadBadge" hidden></span></a>
             <a href="#/endpoints" data-nav="endpoints">Endpoints</a>
+            <a href="#/events" data-nav="events">Send event</a>
         </nav>
         <div class="sidefoot">
             <div class="status" aria-live="polite">
@@ -578,6 +579,13 @@ const VIEWS = [
         open: (view) => viewEndpoints(view)
     },
     // [/endpoints]
+    // [events]
+    {
+        pattern: /^\/events$/,
+        nav: () => 'events',
+        open: (view) => viewEvents(view)
+    },
+    // [/events]
     {
         pattern: /^\/overview$/,
         nav: () => 'overview',
@@ -1002,6 +1010,69 @@ async function viewEndpoints(view)
     }
 
     await refresh();
+}
+
+/* ---------- Send a test event ---------- */
+
+function viewEvents(view)
+{
+    const typeInput = h('input', { type: 'text', id: 'evType', value: 'order.created', spellcheck: 'false', required: true });
+    const dataInput = h('textarea', { id: 'evData', spellcheck: 'false' });
+    dataInput.value = '{\n  "orderId": 42,\n  "total": "19.99"\n}';
+    const keyInput = h('input', { type: 'text', id: 'evKey', placeholder: 'Optional, for example order-42-created', spellcheck: 'false' });
+    const error = h('p', { class: 'error', role: 'alert', hidden: true });
+    const output = h('div');
+
+    const form = h('form', {
+        onsubmit: async (event) => {
+            event.preventDefault();
+            error.hidden = true;
+
+            let data;
+            try {
+                data = JSON.parse(dataInput.value);
+            } catch (parseError) {
+                error.textContent = 'The data is not valid JSON: ' + parseError.message;
+                error.hidden = false;
+                return;
+            }
+
+            const headers = keyInput.value.trim() ? { 'Idempotency-Key': keyInput.value.trim() } : {};
+            const result = await api('POST', '/api/events', { type: typeInput.value.trim(), data: data }, headers);
+
+            if (!result.ok) {
+                if (result.status !== 401) {
+                    error.textContent = problemText(result);
+                    error.hidden = false;
+                }
+                return;
+            }
+
+            const e = result.data;
+            output.replaceChildren(h('section', { class: 'card', 'aria-live': 'polite' },
+                h('div', { class: 'cardhead' }, h('h2', null, e.duplicate ? 'Already published (same Idempotency-Key)' : 'Event published')),
+                h('p', null, e.deliveriesCreated + (e.deliveriesCreated === 1 ? ' delivery was' : ' deliveries were') + ' queued. ',
+                    e.deliveriesCreated === 0 ? 'No active endpoint matches this event type.' : h('a', { href: '#/deliveries' }, 'Watch them in the delivery log.')),
+                h('pre', { style: 'margin-top:12px' }, JSON.stringify(e, null, 2))
+            ));
+        }
+    },
+        h('div', { class: 'formrow' },
+            h('div', null, h('label', { for: 'evType' }, 'Event type'), typeInput,
+                h('p', { class: 'hint', style: 'margin-top:4px' }, 'Lowercase words separated by dots')),
+            h('div', null, h('label', { for: 'evKey' }, 'Idempotency-Key'), keyInput,
+                h('p', { class: 'hint', style: 'margin-top:4px' }, 'Send the same key twice and the second is ignored'))
+        ),
+        h('div', null, h('label', { for: 'evData' }, 'Data (any JSON)'), dataInput),
+        error,
+        h('div', null, h('button', { class: 'btn', type: 'submit' }, 'Publish event'))
+    );
+
+    view.append(
+        pageHead('Send event', 'Publish a test event to every endpoint that subscribes to its type.'),
+        h('section', { class: 'card', 'aria-label': 'Publish an event' }, form),
+        output
+    );
 }
 
 /* ---------- Start ---------- */
