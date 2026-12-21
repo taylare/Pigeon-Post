@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pigeon Post | Webhook delivery service</title>
+<meta name="description" content="Pigeon Post is a webhook delivery service built with Java 21, Spring Boot and PostgreSQL. Try the demo and read the API docs.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root {
+    --bg: #FBF6EF;
+    --panel: #FFFFFF;
+    --lilac: #F3EEFA;
+    --line: #E4DDF2;
+    --ink: #2E2B3F;
+    --muted: #6B6880;
+    --accent: #5A47C4;
+    --accent-dark: #3F2F9E;
+    --good: #2F9E66;
+    --good-bg: #DDF3E8;
+    --warn: #B8741A;
+    --warn-bg: #FFF0D6;
+    --bad: #A12A47;
+    --bad-bg: #FFD9DF;
+    --code-bg: #2E2B3F;
+    --code-ink: #EDEBF7;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Bricolage Grotesque", ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.55;
+}
+a { color: var(--accent); }
+a:hover { color: var(--accent-dark); }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.layout { display: flex; flex-wrap: wrap; min-height: 100vh; }
+.side {
+    flex: 1 1 240px;
+    max-width: 272px;
+    padding: 28px 16px;
+    background: var(--lilac);
+    border-right: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
+.brand svg { width: 44px; height: 44px; }
+.brand span { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.side nav { display: flex; flex-direction: column; gap: 4px; }
+.side nav a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 12px;
+    color: var(--ink);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 15px;
+}
+.side nav a:hover, .side nav a.on { background: #FFFFFF; color: var(--accent-dark); }
+.status {
+    margin-top: auto;
+    padding: 14px;
+    border-radius: 16px;
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    font-size: 14px;
+}
+.status b { display: flex; align-items: center; gap: 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #B9B6D3; display: inline-block; }
+.dot.up { background: var(--good); }
+.dot.down { background: var(--bad); }
+.status small { color: var(--muted); display: block; margin-top: 4px; }
+
+main { flex: 999 1 560px; min-width: 0; padding: 40px 40px 80px; max-width: 980px; }
+section { margin-bottom: 64px; }
+h1 { font-size: clamp(34px, 5vw, 52px); line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 16px; }
+h2 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 8px; }
+h3 { font-size: 18px; margin: 28px 0 8px; }
+p { margin: 0 0 12px; }
+.lead { font-size: 19px; color: var(--muted); max-width: 640px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+.chip {
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--lilac);
+    border: 1px solid var(--line);
+    font-size: 13px;
+    font-weight: 600;
+}
+.btn {
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 14px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #FFFFFF;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+}
+.btn:hover { background: var(--accent-dark); color: #FFFFFF; }
+.btn.ghost { background: #FFFFFF; color: var(--accent-dark); }
+.btn.ghost:hover { background: var(--lilac); color: var(--accent-dark); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; counter-reset: step; }
+.flow div {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 14px 12px;
+    font-size: 14px;
+    counter-increment: step;
+}
+.flow div::before {
+    content: counter(step);
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    margin-bottom: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #FFFFFF;
+    font-weight: 700;
+    font-size: 13px;
+}
+.flow b { display: block; font-size: 15px; margin-bottom: 2px; }
+.flow span { color: var(--muted); }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+
+/* Demo console */
+.console { display: grid; gap: 16px; }
+.modebar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #FFFFFF; }
+.seg button {
+    font: inherit;
+    font-weight: 600;
+    border: 0;
+    background: transparent;
+    min-height: 40px;
+    padding: 0 16px;
+    cursor: pointer;
+    color: var(--ink);
+}
+.seg button[aria-pressed="true"] { background: var(--accent); color: #FFFFFF; }
+.keybox { display: none; gap: 10px; flex-wrap: wrap; align-items: center; }
+.keybox.on { display: flex; }
+label { font-size: 13px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 4px; }
+input[type=text], input[type=password], textarea {
+    font: inherit;
+    font-size: 14px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #FFFFFF;
+    color: var(--ink);
+}
+textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-height: 84px; resize: vertical; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.step { display: flex; flex-direction: column; gap: 10px; }
+.step h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: inline-grid; place-items: center; font-size: 12px; }
+.tick.done { background: var(--good); border-color: var(--good); color: #FFFFFF; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.check input { width: 18px; height: 18px; }
+.io { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+pre {
+    margin: 0;
+    padding: 14px 16px;
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border-radius: 14px;
+    overflow: auto;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre;
+}
+.iohead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.pill { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.pill.ok { background: var(--good-bg); color: #1B6B43; }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.note { font-size: 13px; color: var(--muted); }
+.dlist { display: grid; gap: 8px; }
+.drow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #FFFFFF; font-size: 14px; }
+.drow code { font-size: 12px; color: var(--muted); }
+
+/* API reference */
+details.ep { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 10px; }
+details.ep summary { cursor: pointer; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; list-style: none; }
+details.ep summary::-webkit-details-marker { display: none; }
+details.ep[open] summary { border-bottom: 1px solid var(--line); }
+.verb { min-width: 62px; text-align: center; padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
+.verb.GET { background: #DCEBFF; color: #1F4E96; }
+.verb.POST { background: var(--good-bg); color: #1B6B43; }
+.verb.PATCH { background: var(--warn-bg); color: var(--warn); }
+.verb.DELETE { background: var(--bad-bg); color: var(--bad); }
+.path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; font-weight: 600; }
+.sum { color: var(--muted); font-size: 14px; }
+.epbody { padding: 14px 16px 18px; display: grid; gap: 12px; }
+.epbody h4 { margin: 4px 0 0; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.codewrap { position: relative; }
+.copy {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid #5B5780;
+    background: #3B3754;
+    color: var(--code-ink);
+    cursor: pointer;
+}
+.tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.tabs button { font: inherit; font-weight: 600; font-size: 13px; padding: 6px 14px; border-radius: 10px; border: 1px solid var(--line); background: #FFFFFF; cursor: pointer; }
+.tabs button[aria-pressed="true"] { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 20px; }
+
+@media (max-width: 860px) {
+    .side { position: static; height: auto; max-width: none; flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); }
+    .side nav { flex-direction: row; flex-wrap: wrap; }
+    .status { margin-top: 0; }
+    main { padding: 28px 18px 60px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<aside class="side">
+    <a class="brand" href="#top" aria-label="Pigeon Post home">
+        <svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">
+            <rect x="6" y="0" width="3" height="1" fill="#B9B6D3"/>
+            <rect x="5" y="1" width="5" height="1" fill="#B9B6D3"/>
+            <rect x="5" y="2" width="2" height="1" fill="#B9B6D3"/><rect x="7" y="2" width="1" height="1" fill="#2E2B3F"/><rect x="8" y="2" width="2" height="1" fill="#B9B6D3"/><rect x="10" y="2" width="2" height="1" fill="#F2A65A"/>
+            <rect x="5" y="3" width="5" height="1" fill="#B9B6D3"/><rect x="10" y="3" width="1" height="1" fill="#F2A65A"/>
+            <rect x="6" y="4" width="3" height="1" fill="#B9B6D3"/>
+            <rect x="3" y="5" width="7" height="1" fill="#B9B6D3"/>
+            <rect x="1" y="6" width="4" height="1" fill="#8F8BB5"/><rect x="5" y="6" width="4" height="1" fill="#EDEBF7"/><rect x="9" y="6" width="2" height="1" fill="#B9B6D3"/>
+            <rect x="0" y="7" width="1" height="1" fill="#B9B6D3"/><rect x="1" y="7" width="4" height="1" fill="#8F8BB5"/><rect x="5" y="7" width="5" height="1" fill="#EDEBF7"/><rect x="10" y="7" width="1" height="1" fill="#B9B6D3"/>
+            <rect x="0" y="8" width="2" height="1" fill="#B9B6D3"/><rect x="2" y="8" width="3" height="1" fill="#8F8BB5"/><rect x="5" y="8" width="5" height="1" fill="#EDEBF7"/><rect x="10" y="8" width="1" height="1" fill="#B9B6D3"/>
+            <rect x="1" y="9" width="4" height="1" fill="#B9B6D3"/><rect x="5" y="9" width="4" height="1" fill="#EDEBF7"/><rect x="9" y="9" width="1" height="1" fill="#B9B6D3"/>
+            <rect x="2" y="10" width="7" height="1" fill="#B9B6D3"/>
+            <rect x="5" y="11" width="1" height="1" fill="#F2A65A"/><rect x="7" y="11" width="1" height="1" fill="#F2A65A"/>
+        </svg>
+        <span>Pigeon<br>Post</span>
+    </a>
+    <nav aria-label="Sections">
+        <a href="#how">How it works</a>
+        <a href="#about">About</a>
+    </nav>
+    <div class="status" aria-live="polite">
+        <b><span class="dot" id="statusDot"></span><span id="statusText">Checking service</span></b>
+        <small id="statusSub">Live health check</small>
+    </div>
+</aside>
+
+<main id="top">
+
+<section>
+    <h1>Reliable webhooks,<br>delivered by pigeon.</h1>
+    <p class="lead">Pigeon Post takes an event from your app and makes sure every subscribed URL receives it: signed, retried with backoff, and logged attempt by attempt. Anything that keeps failing lands in a dead letter queue you can replay.</p>
+    <div class="chips" aria-label="Tech stack">
+        <span class="chip">Java 21</span>
+        <span class="chip">Spring Boot 3.4</span>
+        <span class="chip">PostgreSQL 16</span>
+        <span class="chip">Flyway</span>
+        <span class="chip">Virtual threads</span>
+        <span class="chip">HMAC-SHA256 signing</span>
+    </div>
+    <div class="row">
+        <a class="btn ghost" href="https://github.com/taylare/Pigeon-Post">Source on GitHub</a>
+    </div>
+</section>
+
+<section id="how">
+    <h2>How it works</h2>
+    <p>The database is the queue. There is no broker to run: delivery rows in PostgreSQL are claimed by workers with <code>FOR UPDATE SKIP LOCKED</code>, so several workers can run side by side without ever sending the same delivery twice at the same moment.</p>
+    <div class="flow">
+        <div><b>Publish</b><span>Your app posts an event with a type like <code>order.created</code>.</span></div>
+        <div><b>Fan out</b><span>One delivery is queued for every active endpoint subscribed to that type.</span></div>
+        <div><b>Claim</b><span>A worker claims due rows with a short lease, then sends outside any transaction.</span></div>
+        <div><b>Sign and send</b><span>The body is signed with the endpoint's secret and posted with a 10 second timeout.</span></div>
+        <div><b>Retry or bury</b><span>Failures back off with jitter. After 8 attempts a delivery is marked DEAD.</span></div>
+        <div><b>Replay</b><span>Fix the receiver, then replay a dead delivery with one call.</span></div>
+    </div>
+    <h3>Guarantees and safety</h3>
+    <div class="card">
+        <ul>
+            <li><b>At-least-once delivery.</b> Receivers should treat the <code>Pigeon-Event-Id</code> header as an idempotency key.</li>
+            <li><b>Idempotent publishing.</b> Send an <code>Idempotency-Key</code> header and a retried publish never queues twice.</li>
+            <li><b>SSRF guard.</b> Endpoint URLs that point at private, loopback or link-local addresses are rejected.</li>
+            <li><b>Signed requests.</b> Receivers can prove a request came from Pigeon Post and reject replays.</li>
+        </ul>
+    </div>
+</section>
+
+<section id="about">
+    <h2>About this project</h2>
+    <p>Pigeon Post is a portfolio project built to show how a small, production-minded Java service fits together: a PostgreSQL-backed work queue, a stateless API key filter, signed outgoing requests, tested retry logic and a Flyway-managed schema. It runs on a small server behind Apache, as a systemd service with a capped JVM heap.</p>
+    <p>The source, tests and architecture notes are on <a href="https://github.com/taylare/Pigeon-Post">GitHub</a>. This is a demo instance, so data may be reset at any time.</p>
+</section>
+
+<footer>Built by Tayla Rechichi. Pigeon Post demo.</footer>
+
+</main>
+</div>
+
+<script>
+'use strict';
+
+/* ---------- Small helpers ---------- */
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A random UUID that also works on plain http pages where crypto.randomUUID is missing. */
+function uuid()
+{
+    if (window.crypto && crypto.randomUUID) {
+        return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 3) | 8).toString(16);
+    });
+}
+
+function randomHex(length)
+{
+    let out = '';
+    while (out.length < length) {
+        out += Math.floor(Math.random() * 16).toString(16);
+    }
+    return out;
+}
+
+function pretty(value)
+{
+    return JSON.stringify(value, null, 2);
+}
+
+/* ---------- Live service status in the sidebar ---------- */
+
+async function checkHealth()
+{
+    try {
+        const response = await fetch('/actuator/health', { cache: 'no-store' });
+        const body = await response.json();
+        const up = body.status === 'UP';
+        $('statusDot').className = 'dot ' + (up ? 'up' : 'down');
+        $('statusText').textContent = up ? 'Service is up' : 'Service is down';
+        $('statusSub').textContent = 'Checked ' + new Date().toLocaleTimeString();
+    } catch (error) {
+        $('statusDot').className = 'dot down';
+        $('statusText').textContent = 'Cannot reach service';
+        $('statusSub').textContent = 'Simulated demo still works';
+    }
+}
+checkHealth();
+setInterval(checkHealth, 30000);
+
+
+/* ---------- Sidebar highlights the section being read ---------- */
+
+const links = Array.from(document.querySelectorAll('.side nav a'));
+if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+                links.forEach((link) => link.classList.toggle('on', link.getAttribute('href') === '#' + entry.target.id));
+            }
+        });
+    }, { rootMargin: '-30% 0px -60% 0px' });
+    document.querySelectorAll('main section[id]').forEach((section) => observer.observe(section));
+}
+
+</script>
+</body>
+</html>
