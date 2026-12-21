@@ -49,6 +49,19 @@ key needed (with "Watch it run" and "Watch a failure and replay" buttons that fi
 whole flow with captions), or in a live mode that calls the real API with a key you paste in (kept in the tab's memory only).
 Only `GET /`, `/index.html` and `/favicon.svg` are public. Everything under `/api` still needs the key.
 
+## Dashboard
+
+`/dashboard.html` is a real admin interface for the API, served by the same app. Sign in with the API key (kept in
+`sessionStorage`, so it is gone when the tab closes) and you get:
+
+- an overview with delivery counts, recent deliveries and your endpoints, refreshing every 5 seconds;
+- the delivery log with status and endpoint filters, dead letters, a per-delivery attempt log and one-click replay;
+- endpoint management: add, pause, resume and delete, with the signing secret shown once;
+- a form to publish test events.
+
+The page is a static file, so it is public, but it holds no data. Every call it makes goes through the same API key
+check as any other client.
+
 ## Try it
 
 All `/api` calls need the `X-API-Key` header.
