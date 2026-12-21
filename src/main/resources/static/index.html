@@ -276,6 +276,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     <nav aria-label="Sections">
         <a href="#how">How it works</a>
         <a href="#demo">Try it</a>
+        <a href="#api">API reference</a>
         <a href="#about">About</a>
     </nav>
     <div class="status" aria-live="polite">
@@ -299,6 +300,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     </div>
     <div class="row">
         <a class="btn" href="#demo">Try the demo</a>
+        <a class="btn ghost" href="#api">Read the API docs</a>
         <a class="btn ghost" href="https://github.com/taylare/Pigeon-Post">Source on GitHub</a>
     </div>
 </section>
@@ -392,6 +394,24 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
             </div>
         </div>
     </div>
+</section>
+
+<section id="api">
+    <h2>API reference</h2>
+    <p>All endpoints live under <code>/api</code> and return JSON. Send your key in the <code>X-API-Key</code> header on every request. Only <code>GET /actuator/health</code> is public.</p>
+    <div class="card">
+        <div class="tablewrap">
+        <table>
+            <tr><th>Base URL</th><td><code id="baseUrl">https://pigeon.taylarechichi.com</code></td></tr>
+            <tr><th>Auth</th><td><code>X-API-Key: your-key</code>. Missing or wrong keys get <code>401</code> with an empty body.</td></tr>
+            <tr><th>Errors</th><td>RFC 9457 problem JSON: <code>{"title","status","detail"}</code>. Validation failures add an <code>errors</code> object keyed by field.</td></tr>
+            <tr><th>IDs</th><td>UUIDs. Timestamps are ISO 8601 in UTC.</td></tr>
+            <tr><th>Paging</th><td>Lists of deliveries return <code>{items, page, size, totalElements, totalPages}</code>. Use <code>?page=0&amp;size=20</code>.</td></tr>
+        </table>
+        </div>
+    </div>
+    <h3>Endpoints</h3>
+    <div id="reference"></div>
 </section>
 
 <section id="about">
@@ -842,6 +862,205 @@ $('btnDeliveries').addEventListener('click', watchDeliveries);
 /* ---------- Start the demo ---------- */
 
 setMode(false);
+
+/* ---------- API reference ---------- */
+
+$('baseUrl').textContent = location.origin;
+
+const SAMPLE_ENDPOINT = {
+    id: '3f6c2a1e-9d4b-4c1a-8a77-2b9d5e0c1f10',
+    url: 'https://example.com/hooks/orders',
+    description: 'Order service',
+    eventTypes: ['order.*'],
+    active: true,
+    createdAt: '2026-12-21T01:30:00Z'
+};
+
+const SAMPLE_DELIVERY = {
+    id: '9a7e5c3b-1f2d-4e6a-b8c0-7d1e2f3a4b5c',
+    eventId: '5b1f0c9e-1c3a-4a53-9d5e-5f1d6a0b7c11',
+    endpointId: SAMPLE_ENDPOINT.id,
+    status: 'SUCCEEDED',
+    attemptCount: 1,
+    nextAttemptAt: null,
+    lastStatusCode: 200,
+    lastError: null,
+    createdAt: '2026-12-21T01:36:12Z',
+    updatedAt: '2026-12-21T01:36:13Z'
+};
+
+const REFERENCE = [
+    {
+        verb: 'POST', path: '/api/endpoints', summary: 'Register a receiver',
+        text: 'Creates an endpoint. The signing secret is only returned here, once, so store it straight away. Leave eventTypes empty to receive every event. Patterns are "*", an exact type like "order.created", or a prefix like "order.*".',
+        request: { url: 'https://example.com/hooks/orders', description: 'Order service', eventTypes: ['order.*'] },
+        status: '201 Created', response: Object.assign({}, SAMPLE_ENDPOINT, { signingSecret: 'whsec_9f2c0e...' }),
+        errors: '400 for an invalid URL or pattern, or a URL that points at a private address.'
+    },
+    {
+        verb: 'GET', path: '/api/endpoints', summary: 'List receivers',
+        text: 'Returns every registered endpoint. Secrets are never included.',
+        status: '200 OK', response: [SAMPLE_ENDPOINT]
+    },
+    {
+        verb: 'GET', path: '/api/endpoints/{id}', summary: 'Get one receiver',
+        text: 'Returns a single endpoint.',
+        status: '200 OK', response: SAMPLE_ENDPOINT, errors: '404 if the ID is unknown.'
+    },
+    {
+        verb: 'PATCH', path: '/api/endpoints/{id}', summary: 'Pause or resume',
+        text: 'Sets active to false to stop new deliveries being queued for an endpoint, or true to resume.',
+        request: { active: false },
+        status: '200 OK', response: Object.assign({}, SAMPLE_ENDPOINT, { active: false }), errors: '404 if the ID is unknown.'
+    },
+    {
+        verb: 'DELETE', path: '/api/endpoints/{id}', summary: 'Delete a receiver',
+        text: 'Removes the endpoint and its delivery history.',
+        status: '204 No Content', response: null, errors: '404 if the ID is unknown.'
+    },
+    {
+        verb: 'POST', path: '/api/events', summary: 'Publish an event',
+        text: 'Queues one delivery per active endpoint whose patterns match the type. The type must be lowercase dot-separated words. Add an Idempotency-Key header (up to 255 characters) and a retried request returns 200 with duplicate: true instead of queuing again.',
+        headers: { 'Idempotency-Key': 'order-42-created' },
+        request: { type: 'order.created', data: { orderId: 42, total: '19.99' } },
+        status: '201 Created (200 OK for a repeated Idempotency-Key)',
+        response: { id: '5b1f0c9e-1c3a-4a53-9d5e-5f1d6a0b7c11', type: 'order.created', createdAt: '2026-12-21T01:36:12Z', deliveriesCreated: 1, duplicate: false },
+        errors: '400 for a bad type or missing data.'
+    },
+    {
+        verb: 'GET', path: '/api/events/{id}', summary: 'Get one event',
+        text: 'Returns the event summary, including how many deliveries it created.',
+        status: '200 OK',
+        response: { id: '5b1f0c9e-1c3a-4a53-9d5e-5f1d6a0b7c11', type: 'order.created', createdAt: '2026-12-21T01:36:12Z', deliveriesCreated: 1, duplicate: false },
+        errors: '404 if the ID is unknown.'
+    },
+    {
+        verb: 'GET', path: '/api/deliveries', summary: 'Delivery log',
+        text: 'Newest first. Filter with ?status=PENDING|SUCCEEDED|DEAD and ?endpointId=<uuid>. Page with ?page=0&size=20.',
+        status: '200 OK',
+        response: { items: [SAMPLE_DELIVERY], page: 0, size: 20, totalElements: 1, totalPages: 1 }
+    },
+    {
+        verb: 'GET', path: '/api/deliveries/{id}', summary: 'Get one delivery',
+        text: 'Returns the current state of a delivery.',
+        status: '200 OK', response: SAMPLE_DELIVERY, errors: '404 if the ID is unknown.'
+    },
+    {
+        verb: 'GET', path: '/api/deliveries/{id}/attempts', summary: 'Attempt log',
+        text: 'Every HTTP attempt in order, with the status code (or error text if no response arrived) and how long it took.',
+        status: '200 OK',
+        response: [
+            { attemptNumber: 1, statusCode: 500, error: null, durationMs: 112, attemptedAt: '2026-12-21T01:36:13Z' },
+            { attemptNumber: 2, statusCode: 200, error: null, durationMs: 87, attemptedAt: '2026-12-21T01:36:41Z' }
+        ],
+        errors: '404 if the ID is unknown.'
+    },
+    {
+        verb: 'POST', path: '/api/deliveries/{id}/retry', summary: 'Replay a dead delivery',
+        text: 'Puts a DEAD delivery back in the queue for another full round of attempts.',
+        status: '200 OK', response: Object.assign({}, SAMPLE_DELIVERY, { status: 'PENDING', attemptCount: 0 }),
+        errors: '404 if the ID is unknown. 409 if the delivery is not DEAD.'
+    },
+    {
+        verb: 'GET', path: '/actuator/health', summary: 'Health check (public)',
+        text: 'No API key needed. Used by uptime monitors.',
+        status: '200 OK', response: { status: 'UP', groups: ['liveness', 'readiness'] }, public: true
+    }
+];
+
+function codeBlock(text)
+{
+    const wrap = document.createElement('div');
+    wrap.className = 'codewrap';
+    const pre = document.createElement('pre');
+    pre.tabIndex = 0;
+    pre.textContent = text;
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'copy';
+    copy.textContent = 'Copy';
+    copy.addEventListener('click', () => copyText(text, copy));
+    wrap.append(pre, copy);
+    return wrap;
+}
+
+async function copyText(text, button)
+{
+    try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied';
+    } catch (error) {
+        button.textContent = 'Press Ctrl+C';
+    }
+    setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+}
+
+function heading(text)
+{
+    const h = document.createElement('h4');
+    h.textContent = text;
+    return h;
+}
+
+function paragraph(text)
+{
+    const p = document.createElement('p');
+    p.style.margin = '0';
+    p.textContent = text;
+    return p;
+}
+
+function renderReference()
+{
+    const host = $('reference');
+
+    REFERENCE.forEach((item) => {
+        const details = document.createElement('details');
+        details.className = 'ep';
+
+        const summary = document.createElement('summary');
+        const verb = document.createElement('span');
+        verb.className = 'verb ' + item.verb;
+        verb.textContent = item.verb;
+        const path = document.createElement('span');
+        path.className = 'path';
+        path.textContent = item.path;
+        const sum = document.createElement('span');
+        sum.className = 'sum';
+        sum.textContent = item.summary;
+        summary.append(verb, path, sum);
+
+        const body = document.createElement('div');
+        body.className = 'epbody';
+        body.append(paragraph(item.text));
+
+        const lines = ['curl -X ' + item.verb + ' ' + location.origin + item.path.replace('{id}', '<id>')];
+        if (!item.public) {
+            lines.push('  -H "X-API-Key: YOUR_KEY"');
+        }
+        Object.keys(item.headers || {}).forEach((name) => lines.push('  -H "' + name + ': ' + item.headers[name] + '"'));
+        if (item.request) {
+            lines.push('  -H "Content-Type: application/json"');
+            lines.push("  -d '" + JSON.stringify(item.request) + "'");
+        }
+        body.append(heading('Example request'), codeBlock(lines.join(' \\\n')));
+
+        if (item.request) {
+            body.append(heading('Request body'), codeBlock(pretty(item.request)));
+        }
+        body.append(heading('Response: ' + item.status));
+        if (item.response !== null) {
+            body.append(codeBlock(pretty(item.response)));
+        }
+        if (item.errors) {
+            body.append(paragraph('Errors: ' + item.errors));
+        }
+
+        details.append(summary, body);
+        host.append(details);
+    });
+}
+renderReference();
 
 /* ---------- Sidebar highlights the section being read ---------- */
 
