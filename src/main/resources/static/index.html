@@ -298,6 +298,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     <nav aria-label="Sections">
         <a href="#how">How it works</a>
         <a href="#demo">Try it</a>
+        <a href="#quickstart">Quick start</a>
         <a href="#api">API reference</a>
         <a href="#receiving">Receiving webhooks</a>
         <a href="#about">About</a>
@@ -436,6 +437,27 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
             </div>
         </div>
     </div>
+</section>
+
+<section id="quickstart">
+    <h2>Quick start</h2>
+    <p>The whole flow in three requests, after setting two variables. You need the API key for this server, and a URL that can receive a <code>POST</code> from the internet.</p>
+
+    <h3>1. Set two variables</h3>
+    <div id="qs0"></div>
+
+    <h3>2. Register a receiver</h3>
+    <p>Tell Pigeon Post where to send events. The response contains a <code>signingSecret</code> that is shown <b>only once</b>, so store it now. You will use it to verify requests.</p>
+    <div id="qs1"></div>
+
+    <h3>3. Publish an event</h3>
+    <p>Any app event with a type like <code>order.created</code> and whatever data you like. <code>deliveriesCreated</code> in the reply tells you how many receivers matched. The <code>Idempotency-Key</code> header makes retrying this call safe.</p>
+    <div id="qs2"></div>
+
+    <h3>4. Check what happened</h3>
+    <p>Each delivery is <code>PENDING</code> (still trying), <code>SUCCEEDED</code> or <code>DEAD</code> (gave up after 8 attempts). If one is dead, fix your receiver and replay it with <code>POST /api/deliveries/{id}/retry</code>.</p>
+    <div id="qs3"></div>
+    <p class="note" style="margin-top:8px">Next: the <a href="#receiving">receiving guide</a> shows what your server gets, and the <a href="#api">reference</a> lists every endpoint.</p>
 </section>
 
 <section id="api">
@@ -1297,6 +1319,25 @@ function renderReference()
     });
 }
 renderReference();
+
+/* ---------- Quick start commands, built from this page's own address ---------- */
+
+(function renderQuickStart()
+{
+    const base = location.origin;
+    const curl = {
+        vars: 'export BASE=' + base + '\nexport KEY=your-api-key',
+        endpoint: 'curl -X POST $BASE/api/endpoints \\\n  -H "X-API-Key: $KEY" \\\n  -H "Content-Type: application/json" \\\n'
+            + "  -d '{\"url\":\"https://example.org/hook\",\"description\":\"My receiver\",\"eventTypes\":[\"order.*\"]}'",
+        event: 'curl -X POST $BASE/api/events \\\n  -H "X-API-Key: $KEY" \\\n  -H "Content-Type: application/json" \\\n  -H "Idempotency-Key: order-42-created" \\\n'
+            + "  -d '{\"type\":\"order.created\",\"data\":{\"orderId\":42}}'",
+        check: 'curl "$BASE/api/deliveries?size=5" \\\n  -H "X-API-Key: $KEY"'
+    };
+    $('qs0').append(codeBlock(curl.vars));
+    $('qs1').append(codeBlock(curl.endpoint));
+    $('qs2').append(codeBlock(curl.event));
+    $('qs3').append(codeBlock(curl.check));
+})();
 
 /* ---------- Signature verification snippets ---------- */
 
