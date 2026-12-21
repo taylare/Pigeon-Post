@@ -1,0 +1,30 @@
+[Unit]
+Description=Pigeon Post webhook delivery service
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=pigeon
+Group=pigeon
+WorkingDirectory=/opt/pigeon-post
+
+# Secrets and JVM settings live outside the repo; see pigeon-post.env.example
+EnvironmentFile=/etc/pigeon-post.env
+ExecStart=/usr/bin/java $JAVA_OPTS -jar /opt/pigeon-post/app.jar
+
+Restart=on-failure
+RestartSec=10
+# Java exits with 143 when systemd stops it with SIGTERM, which is a normal stop
+SuccessExitStatus=143
+
+# Hard ceiling so a runaway process cannot starve the other sites on a small server
+MemoryMax=480M
+
+# Basic hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
