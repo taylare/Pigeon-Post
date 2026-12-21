@@ -38,6 +38,8 @@ a { color: var(--accent); }
 a:hover { color: var(--accent-dark); }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Buttons set their own display, which would otherwise beat the hidden attribute */
+[hidden] { display: none !important; }
 
 .layout { display: flex; flex-wrap: wrap; min-height: 100vh; }
 .side {
@@ -361,6 +363,11 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         </div>
         <p class="note" id="modeNote">Simulated mode: no network calls are made. The responses use the same shapes as the real API, and time is sped up so retries are quick to watch.</p>
 
+        <div class="autoplay">
+            <button class="btn" type="button" id="playOk">&#9654; Watch it run</button>
+            <button class="btn ghost" type="button" id="playFail">&#9654; Watch a failure and replay</button>
+            <button class="btn ghost" type="button" id="playStop" hidden>Stop</button>
+        </div>
         <div class="narration" id="narration" aria-live="polite" hidden></div>
 
         <div class="steps">
@@ -575,6 +582,8 @@ $('apiKey').addEventListener('input', (event) => { state.key = event.target.valu
 
 function resetDemo(clearOutput)
 {
+    auto.token += 1;
+    setAutoRunning(false);
     state.watchToken += 1;
     state.endpoints = [];
     state.events = [];
@@ -916,6 +925,149 @@ async function watchDeliveries()
     }
 }
 $('btnDeliveries').addEventListener('click', watchDeliveries);
+
+/* ---------- Guided demo (plays the whole flow by itself) ---------- */
+
+const auto = { token: 0 };
+
+/** Shows a caption above the steps. */
+function say(text)
+{
+    const box = $('narration');
+    box.hidden = false;
+    box.textContent = text;
+}
+
+/** Outlines one step card, or none when given an empty string. */
+function spotlight(stepId)
+{
+    ['step1', 'step2', 'step3'].forEach((id) => $(id).classList.toggle('glow', id === stepId));
+}
+
+function setAutoRunning(running)
+{
+    $('playOk').disabled = running;
+    $('playFail').disabled = running;
+    $('playStop').hidden = !running;
+    if (!running) {
+        spotlight('');
+    }
+}
+
+/** Waits, then reports whether the guided demo is still the one that is running. */
+async function pause(ms, token)
+{
+    await sleep(ms);
+    return token === auto.token;
+}
+
+/** Waits until the simulated deliveries satisfy a test. Returns false if stopped or timed out. */
+async function waitForDeliveries(test, token, timeoutMs)
+{
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+        if (token !== auto.token) {
+            return false;
+        }
+        if (state.deliveries.length > 0 && test(state.deliveries)) {
+            return true;
+        }
+        await sleep(300);
+    }
+    return false;
+}
+
+async function playScript(failing, token)
+{
+    const receiverUrl = failing ? 'https://flaky-shop.example.com/hooks' : 'https://shop.example.com/hooks/orders';
+
+    // Step 1: register a receiver
+    spotlight('step1');
+    say('A shop wants other systems to hear about new orders. First it registers a receiver: a URL, plus the kinds of events it wants.');
+    $('epUrl').value = receiverUrl;
+    $('epTypes').value = 'order.*';
+    if (!(await pause(3200, token))) { return; }
+    $('btnEndpoint').click();
+    if (!(await pause(1400, token))) { return; }
+    say('The response includes a signing secret. It is shown only once, so the receiver keeps it to check signatures later.');
+    if (!(await pause(3800, token))) { return; }
+
+    // Step 2: publish an event
+    spotlight('step2');
+    say(failing
+        ? 'Now an order is placed and the shop publishes an order.created event. This receiver is broken, so it will answer with errors.'
+        : 'Now an order is placed and the shop publishes an order.created event.');
+    $('evType').value = 'order.created';
+    $('evData').value = '{"orderId": 42, "total": "19.99"}';
+    $('failBox').checked = failing;
+    if (!(await pause(3200, token))) { return; }
+    $('btnEvent').click();
+    if (!(await pause(1400, token))) { return; }
+    say('deliveriesCreated is 1. The event matched the order.* pattern, so one delivery was queued for this receiver.');
+    if (!(await pause(3600, token))) { return; }
+
+    // Step 3: watch the delivery
+    spotlight('step3');
+    say('A worker picks the delivery up, signs the body and sends it. The log refreshes while anything is still pending.');
+    $('btnDeliveries').click();
+
+    if (!failing) {
+        if (!(await waitForDeliveries((list) => list.every((d) => d.status === 'SUCCEEDED'), token, 15000))) { return; }
+        say('Delivered on the first attempt. The receiver answered 200, so the delivery is SUCCEEDED.');
+        if (!(await pause(3500, token))) { return; }
+        say('The Attempt log button shows every try with its status code and timing. Here it is.');
+        const logButton = $('deliveryList').querySelector('button.btn.ghost');
+        if (logButton) {
+            logButton.click();
+        }
+        if (!(await pause(4000, token))) { return; }
+    } else {
+        say('The receiver answers 500, so Pigeon Post waits and tries again. Each wait roughly doubles, with random jitter. Time is sped up here.');
+        if (!(await waitForDeliveries((list) => list.some((d) => d.attemptCount >= 3), token, 15000))) { return; }
+        say('Still failing. In the real service the waits grow from about 30 seconds up to an hour, so a struggling receiver is not flooded.');
+        if (!(await waitForDeliveries((list) => list.every((d) => d.status === 'DEAD'), token, 25000))) { return; }
+        say('After 8 failed attempts the delivery is marked DEAD. It is kept, not lost, so it can be replayed.');
+        if (!(await pause(4200, token))) { return; }
+        say('The shop fixes its receiver. One call to the retry endpoint puts the delivery back in the queue.');
+        if (!(await pause(3200, token))) { return; }
+        const replayButton = $('deliveryList').querySelector('button.btn:not(.ghost)');
+        if (replayButton) {
+            replayButton.click();
+        }
+        if (!(await waitForDeliveries((list) => list.every((d) => d.status === 'SUCCEEDED'), token, 15000))) { return; }
+        say('Replayed and delivered. Nothing was lost.');
+        if (!(await pause(3500, token))) { return; }
+    }
+
+    spotlight('');
+    say('That is the whole loop. Try the steps yourself above, or switch to Live API to use the real service.');
+}
+
+async function runGuidedDemo(failing)
+{
+    // These two calls bump the token, so anything already playing stops first
+    setMode(false);
+    resetDemo(true);
+    $('failBox').checked = false;
+    const token = auto.token;
+
+    setAutoRunning(true);
+    await playScript(failing, token);
+
+    // Only tidy up if nothing else (Stop, Reset, a mode change) has taken over
+    if (token === auto.token) {
+        setAutoRunning(false);
+    }
+}
+
+$('playOk').addEventListener('click', () => runGuidedDemo(false));
+$('playFail').addEventListener('click', () => runGuidedDemo(true));
+$('playStop').addEventListener('click', () => {
+    auto.token += 1;
+    state.watchToken += 1;
+    setAutoRunning(false);
+    say('Stopped. You can carry on with the steps yourself.');
+});
 
 /* ---------- Start the demo ---------- */
 
