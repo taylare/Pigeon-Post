@@ -36,4 +36,6 @@ public interface DeliveryRepository extends JpaRepository<Delivery, UUID>
     Page<Delivery> findByEndpointIdAndStatus(UUID endpointId, DeliveryStatus status, Pageable pageable);
 
     long countByEventId(UUID eventId);
+
+    long countByStatus(DeliveryStatus status);
 }

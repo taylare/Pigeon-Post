@@ -10,4 +10,6 @@ public interface WebhookEndpointRepository extends JpaRepository<WebhookEndpoint
     List<WebhookEndpoint> findByActiveTrue();
 
     List<WebhookEndpoint> findAllByOrderByCreatedAtDesc();
+
+    long countByActive(boolean active);
 }

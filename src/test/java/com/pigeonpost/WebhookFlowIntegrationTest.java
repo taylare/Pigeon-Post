@@ -164,6 +164,39 @@ class WebhookFlowIntegrationTest extends PostgresIntegrationTest
     }
 
     @Test
+    void statsCountDeliveriesByStatusAndRequireTheKey() throws Exception
+    {
+        mockMvc.perform(get("/api/stats")).andExpect(status().isUnauthorized());
+
+        createEndpoint(receiver.url(), List.of("order.*"));
+        publish("order.created", "{\"n\":1}", null, 201);
+        publish("order.created", "{\"n\":2}", null, 201);
+
+        // Two deliveries are queued but nothing has been sent yet
+        JsonNode queued = getJson("/api/stats");
+        assertThat(queued.get("pending").asInt()).isEqualTo(2);
+        assertThat(queued.get("succeeded").asInt()).isZero();
+        assertThat(queued.get("activeEndpoints").asInt()).isEqualTo(1);
+        assertThat(queued.get("totalEndpoints").asInt()).isEqualTo(1);
+        assertThat(queued.get("eventsLast24h").asInt()).isEqualTo(2);
+
+        processor.processDueBatch();
+
+        // A third event meets a broken receiver and runs out of its 3 attempts
+        receiver.respondWith(500);
+        publish("order.created", "{\"n\":3}", null, 201);
+        for (int round = 0; round < 3; round++) {
+            processor.processDueBatch();
+        }
+
+        JsonNode finished = getJson("/api/stats");
+        assertThat(finished.get("pending").asInt()).isZero();
+        assertThat(finished.get("succeeded").asInt()).isEqualTo(2);
+        assertThat(finished.get("dead").asInt()).isEqualTo(1);
+        assertThat(finished.get("eventsLast24h").asInt()).isEqualTo(3);
+    }
+
+    @Test
     void signingSecretIsOnlyRevealedWhenTheEndpointIsCreated() throws Exception
     {
         JsonNode created = createEndpoint(receiver.url(), List.of());
