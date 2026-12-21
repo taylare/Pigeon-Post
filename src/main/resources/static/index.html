@@ -275,6 +275,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     </a>
     <nav aria-label="Sections">
         <a href="#how">How it works</a>
+        <a href="#demo">Try it</a>
         <a href="#about">About</a>
     </nav>
     <div class="status" aria-live="polite">
@@ -297,6 +298,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         <span class="chip">HMAC-SHA256 signing</span>
     </div>
     <div class="row">
+        <a class="btn" href="#demo">Try the demo</a>
         <a class="btn ghost" href="https://github.com/taylare/Pigeon-Post">Source on GitHub</a>
     </div>
 </section>
@@ -320,6 +322,75 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
             <li><b>SSRF guard.</b> Endpoint URLs that point at private, loopback or link-local addresses are rejected.</li>
             <li><b>Signed requests.</b> Receivers can prove a request came from Pigeon Post and reject replays.</li>
         </ul>
+    </div>
+</section>
+
+<section id="demo">
+    <h2>Try it</h2>
+    <p>Run the whole flow: register a receiver, publish an event, and watch it get delivered. Simulated mode runs entirely in your browser. Live mode talks to this server's real API and needs an API key.</p>
+
+    <div class="console card">
+        <div class="modebar">
+            <div class="seg" role="group" aria-label="Mode">
+                <button type="button" id="modeSim" aria-pressed="true">Simulated</button>
+                <button type="button" id="modeLive" aria-pressed="false">Live API</button>
+            </div>
+            <div class="keybox" id="keyBox">
+                <div>
+                    <label for="apiKey">API key (kept in this tab's memory only)</label>
+                    <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="Paste your X-API-Key">
+                </div>
+            </div>
+        </div>
+        <p class="note" id="modeNote">Simulated mode: no network calls are made. The responses use the same shapes as the real API, and time is sped up so retries are quick to watch.</p>
+
+        <div class="steps">
+            <div class="step card">
+                <h3><span class="tick" id="tick1">1</span> Register a receiver</h3>
+                <div>
+                    <label for="epUrl">Receiver URL</label>
+                    <input type="text" id="epUrl" value="https://example.com/hooks/orders" spellcheck="false">
+                </div>
+                <div>
+                    <label for="epTypes">Event types (comma separated)</label>
+                    <input type="text" id="epTypes" value="order.*" spellcheck="false">
+                </div>
+                <button class="btn" type="button" id="btnEndpoint">POST /api/endpoints</button>
+            </div>
+            <div class="step card">
+                <h3><span class="tick" id="tick2">2</span> Publish an event</h3>
+                <div>
+                    <label for="evType">Event type</label>
+                    <input type="text" id="evType" value="order.created" spellcheck="false">
+                </div>
+                <div>
+                    <label for="evData">Data (any JSON)</label>
+                    <textarea id="evData" spellcheck="false">{"orderId": 42, "total": "19.99"}</textarea>
+                </div>
+                <label class="check" id="failRow"><input type="checkbox" id="failBox"> Make the simulated receiver fail</label>
+                <button class="btn" type="button" id="btnEvent">POST /api/events</button>
+            </div>
+            <div class="step card">
+                <h3><span class="tick" id="tick3">3</span> Watch deliveries</h3>
+                <p class="note">Lists the delivery log and refreshes while anything is still pending.</p>
+                <div class="row">
+                    <button class="btn" type="button" id="btnDeliveries">GET /api/deliveries</button>
+                    <button class="btn ghost" type="button" id="btnReset">Reset</button>
+                </div>
+                <div class="dlist" id="deliveryList" aria-live="polite"></div>
+            </div>
+        </div>
+
+        <div class="io">
+            <div>
+                <div class="iohead"><span>Request</span></div>
+                <pre id="reqOut" tabindex="0">Pick a step above to see the request here.</pre>
+            </div>
+            <div>
+                <div class="iohead"><span>Response</span><span class="pill ok" id="statusPill" hidden></span></div>
+                <pre id="resOut" tabindex="0">The response appears here.</pre>
+            </div>
+        </div>
     </div>
 </section>
 
@@ -388,6 +459,389 @@ async function checkHealth()
 checkHealth();
 setInterval(checkHealth, 30000);
 
+
+/* ---------- Demo console state ---------- */
+
+const state = {
+    live: false,
+    key: '',
+    endpoints: [],
+    events: [],
+    deliveries: [],
+    lastEndpointId: null,
+    watchToken: 0
+};
+
+/* Simulated retry speed: one attempt per this many milliseconds, up to 8 attempts */
+const SIM_ATTEMPT_MS = 1500;
+const SIM_MAX_ATTEMPTS = 8;
+
+function setMode(live)
+{
+    state.live = live;
+    $('modeSim').setAttribute('aria-pressed', String(!live));
+    $('modeLive').setAttribute('aria-pressed', String(live));
+    $('keyBox').classList.toggle('on', live);
+    $('failRow').style.display = live ? 'none' : 'flex';
+    $('modeNote').textContent = live
+        ? 'Live mode: requests go to this server. Use a public https receiver URL (webhook.site works well). Private addresses are rejected by the SSRF guard.'
+        : 'Simulated mode: no network calls are made. The responses use the same shapes as the real API, and time is sped up so retries are quick to watch.';
+    $('epUrl').value = live ? '' : 'https://example.com/hooks/orders';
+    $('epUrl').placeholder = live ? 'https://webhook.site/your-unique-id' : '';
+    resetDemo(false);
+}
+
+$('modeSim').addEventListener('click', () => setMode(false));
+$('modeLive').addEventListener('click', () => setMode(true));
+$('apiKey').addEventListener('input', (event) => { state.key = event.target.value.trim(); });
+
+function resetDemo(clearOutput)
+{
+    state.watchToken += 1;
+    state.endpoints = [];
+    state.events = [];
+    state.deliveries = [];
+    state.lastEndpointId = null;
+    ['tick1', 'tick2', 'tick3'].forEach((id, index) => {
+        $(id).className = 'tick';
+        $(id).textContent = String(index + 1);
+    });
+    $('deliveryList').replaceChildren();
+    if (clearOutput !== false) {
+        $('reqOut').textContent = 'Pick a step above to see the request here.';
+        $('resOut').textContent = 'The response appears here.';
+        $('statusPill').hidden = true;
+    }
+}
+$('btnReset').addEventListener('click', () => resetDemo(true));
+
+function markDone(id)
+{
+    $(id).className = 'tick done';
+    $(id).textContent = '\u2713';
+}
+
+/* ---------- Simulated server ---------- */
+
+function matchesType(patterns, type)
+{
+    if (!patterns || patterns.length === 0) {
+        return true;
+    }
+    return patterns.some((pattern) => {
+        if (pattern === '*') {
+            return true;
+        }
+        if (pattern.endsWith('.*')) {
+            return type.startsWith(pattern.slice(0, -1));
+        }
+        return pattern === type;
+    });
+}
+
+function problem(status, title, detail, extra)
+{
+    return { status: status, body: Object.assign({ type: 'about:blank', title: title, status: status, detail: detail }, extra || {}) };
+}
+
+/** Works out a simulated delivery's current state from how long ago it was created. */
+function refreshSimDelivery(delivery)
+{
+    const elapsed = Date.now() - delivery.startedAt;
+
+    if (!delivery.failing) {
+        if (elapsed > 1100) {
+            delivery.status = 'SUCCEEDED';
+            delivery.attemptCount = 1;
+            delivery.lastStatusCode = 200;
+            delivery.lastError = null;
+            delivery.attempts = [{ attemptNumber: 1, statusCode: 200, error: null, durationMs: 84, attemptedAt: new Date(delivery.startedAt + 1000).toISOString() }];
+        }
+        return;
+    }
+
+    const made = Math.min(SIM_MAX_ATTEMPTS, Math.floor(elapsed / SIM_ATTEMPT_MS) + 1);
+    delivery.attemptCount = made;
+    delivery.lastStatusCode = 500;
+    delivery.lastError = null;
+    delivery.attempts = [];
+    for (let n = 1; n <= made; n += 1) {
+        delivery.attempts.push({
+            attemptNumber: n,
+            statusCode: 500,
+            error: null,
+            durationMs: 60 + n * 7,
+            attemptedAt: new Date(delivery.startedAt + (n - 1) * SIM_ATTEMPT_MS).toISOString()
+        });
+    }
+    delivery.status = made >= SIM_MAX_ATTEMPTS ? 'DEAD' : 'PENDING';
+    delivery.nextAttemptAt = delivery.status === 'PENDING'
+        ? new Date(Date.now() + SIM_ATTEMPT_MS).toISOString()
+        : null;
+}
+
+function simulate(method, path, body)
+{
+    const url = new URL(path, 'http://sim.local');
+    const route = url.pathname;
+
+    if (method === 'POST' && route === '/api/endpoints') {
+        if (!body.url || !/^https?:\/\//i.test(body.url)) {
+            return problem(400, 'Bad Request', 'Validation failed', { errors: { url: 'must be an http or https URL' } });
+        }
+        if (/^https?:\/\/(localhost|127\.|10\.|192\.168\.|169\.254\.)/i.test(body.url)) {
+            return problem(400, 'Bad Request', 'URL points at a private or loopback address, which is not allowed.');
+        }
+        const endpoint = {
+            id: uuid(),
+            url: body.url,
+            description: body.description || null,
+            eventTypes: body.eventTypes && body.eventTypes.length ? body.eventTypes : ['*'],
+            active: true,
+            createdAt: new Date().toISOString(),
+            signingSecret: 'whsec_' + randomHex(48)
+        };
+        state.endpoints.push(endpoint);
+        return { status: 201, body: endpoint };
+    }
+
+    if (method === 'POST' && route === '/api/events') {
+        if (!/^[a-z0-9_]+(\.[a-z0-9_]+)*$/.test(body.type || '')) {
+            return problem(400, 'Bad Request', 'Validation failed', { errors: { type: "must be lowercase dot-separated words, like 'order.created'" } });
+        }
+        const event = { id: uuid(), type: body.type, createdAt: new Date().toISOString(), deliveriesCreated: 0, duplicate: false };
+        state.endpoints.filter((e) => e.active && matchesType(e.eventTypes, event.type)).forEach((endpoint) => {
+            state.deliveries.push({
+                id: uuid(),
+                eventId: event.id,
+                endpointId: endpoint.id,
+                status: 'PENDING',
+                attemptCount: 0,
+                nextAttemptAt: new Date(Date.now() + 1000).toISOString(),
+                lastStatusCode: null,
+                lastError: null,
+                createdAt: event.createdAt,
+                updatedAt: event.createdAt,
+                startedAt: Date.now(),
+                failing: $('failBox').checked,
+                attempts: []
+            });
+            event.deliveriesCreated += 1;
+        });
+        state.events.push(event);
+        return { status: 201, body: event };
+    }
+
+    if (method === 'GET' && route === '/api/deliveries') {
+        state.deliveries.forEach(refreshSimDelivery);
+        const items = state.deliveries.slice().reverse().map(publicDelivery);
+        return { status: 200, body: { items: items, page: 0, size: 20, totalElements: items.length, totalPages: items.length ? 1 : 0 } };
+    }
+
+    const attemptsMatch = route.match(/^\/api\/deliveries\/([^/]+)\/attempts$/);
+    if (method === 'GET' && attemptsMatch) {
+        const found = state.deliveries.find((d) => d.id === attemptsMatch[1]);
+        if (!found) {
+            return problem(404, 'Not Found', 'Delivery not found');
+        }
+        refreshSimDelivery(found);
+        return { status: 200, body: found.attempts };
+    }
+
+    const retryMatch = route.match(/^\/api\/deliveries\/([^/]+)\/retry$/);
+    if (method === 'POST' && retryMatch) {
+        const found = state.deliveries.find((d) => d.id === retryMatch[1]);
+        if (!found) {
+            return problem(404, 'Not Found', 'Delivery not found');
+        }
+        refreshSimDelivery(found);
+        if (found.status !== 'DEAD') {
+            return problem(409, 'Conflict', 'Only dead deliveries can be retried.');
+        }
+        // The receiver is "fixed", so the replay succeeds
+        found.failing = false;
+        found.startedAt = Date.now();
+        found.status = 'PENDING';
+        found.attemptCount = 0;
+        return { status: 200, body: publicDelivery(found) };
+    }
+
+    return problem(404, 'Not Found', 'Nothing to simulate for ' + method + ' ' + route);
+}
+
+function publicDelivery(delivery)
+{
+    return {
+        id: delivery.id,
+        eventId: delivery.eventId,
+        endpointId: delivery.endpointId,
+        status: delivery.status,
+        attemptCount: delivery.attemptCount,
+        nextAttemptAt: delivery.nextAttemptAt,
+        lastStatusCode: delivery.lastStatusCode,
+        lastError: delivery.lastError,
+        createdAt: delivery.createdAt,
+        updatedAt: new Date().toISOString()
+    };
+}
+
+/* ---------- Calling the API (live or simulated) ---------- */
+
+function curlFor(method, path, body, headers)
+{
+    const lines = ['curl -X ' + method + ' ' + location.origin + path];
+    lines.push('  -H "X-API-Key: YOUR_KEY"');
+    Object.keys(headers || {}).forEach((name) => lines.push('  -H "' + name + ': ' + headers[name] + '"'));
+    if (body !== undefined) {
+        lines.push('  -H "Content-Type: application/json"');
+        lines.push("  -d '" + JSON.stringify(body) + "'");
+    }
+    return lines.join(' \\\n');
+}
+
+async function call(method, path, body, headers)
+{
+    $('reqOut').textContent = curlFor(method, path, body, headers);
+
+    let result;
+    if (state.live) {
+        if (!state.key) {
+            result = problem(401, 'Unauthorized', 'Paste an API key above to use live mode.');
+        } else {
+            try {
+                const options = { method: method, headers: Object.assign({ 'X-API-Key': state.key }, headers || {}) };
+                if (body !== undefined) {
+                    options.headers['Content-Type'] = 'application/json';
+                    options.body = JSON.stringify(body);
+                }
+                const response = await fetch(path, options);
+                const text = await response.text();
+                let parsed = null;
+                try { parsed = text ? JSON.parse(text) : null; } catch (error) { parsed = text; }
+                result = { status: response.status, body: parsed };
+                if (response.status === 401) {
+                    result.body = 'Unauthorized. The API key was not accepted.';
+                }
+            } catch (error) {
+                result = problem(0, 'Network error', String(error));
+            }
+        }
+    } else {
+        await sleep(180);
+        result = simulate(method, path, body);
+    }
+
+    showResponse(result);
+    return result;
+}
+
+function showResponse(result)
+{
+    const pill = $('statusPill');
+    pill.hidden = false;
+    pill.textContent = String(result.status);
+    pill.className = 'pill ' + (result.status >= 200 && result.status < 300 ? 'ok' : result.status >= 400 ? 'bad' : 'warn');
+    $('resOut').textContent = typeof result.body === 'string' ? result.body : pretty(result.body);
+}
+
+/* ---------- Step buttons ---------- */
+
+$('btnEndpoint').addEventListener('click', async () => {
+    const types = $('epTypes').value.split(',').map((t) => t.trim()).filter(Boolean);
+    const result = await call('POST', '/api/endpoints', { url: $('epUrl').value.trim(), description: 'demo receiver', eventTypes: types });
+    if (result.status === 201) {
+        state.lastEndpointId = result.body.id;
+        markDone('tick1');
+    }
+});
+
+$('btnEvent').addEventListener('click', async () => {
+    let data;
+    try {
+        data = JSON.parse($('evData').value);
+    } catch (error) {
+        showResponse(problem(400, 'Bad Request', 'The data box is not valid JSON: ' + error.message));
+        return;
+    }
+    const result = await call('POST', '/api/events', { type: $('evType').value.trim(), data: data }, { 'Idempotency-Key': 'demo-' + Date.now() });
+    if (result.status === 201 || result.status === 200) {
+        markDone('tick2');
+    }
+});
+
+/** Draws the delivery list. Text is set with textContent so API data can never inject markup. */
+function renderDeliveries(items)
+{
+    const list = $('deliveryList');
+    list.replaceChildren();
+
+    items.forEach((delivery) => {
+        const row = document.createElement('div');
+        row.className = 'drow';
+
+        const pill = document.createElement('span');
+        pill.className = 'pill ' + (delivery.status === 'SUCCEEDED' ? 'ok' : delivery.status === 'DEAD' ? 'bad' : 'warn');
+        pill.textContent = delivery.status;
+
+        const info = document.createElement('span');
+        info.textContent = 'attempt ' + delivery.attemptCount + (delivery.lastStatusCode ? ' (HTTP ' + delivery.lastStatusCode + ')' : '');
+
+        const id = document.createElement('code');
+        id.textContent = delivery.id.slice(0, 8);
+
+        row.append(pill, info, id);
+
+        const log = document.createElement('button');
+        log.type = 'button';
+        log.className = 'btn ghost';
+        log.style.minHeight = '32px';
+        log.style.padding = '0 10px';
+        log.textContent = 'Attempt log';
+        log.addEventListener('click', () => call('GET', '/api/deliveries/' + delivery.id + '/attempts'));
+        row.append(log);
+
+        if (delivery.status === 'DEAD') {
+            const replay = document.createElement('button');
+            replay.type = 'button';
+            replay.className = 'btn';
+            replay.style.minHeight = '32px';
+            replay.style.padding = '0 10px';
+            replay.textContent = 'Replay';
+            replay.addEventListener('click', async () => {
+                await call('POST', '/api/deliveries/' + delivery.id + '/retry');
+                watchDeliveries();
+            });
+            row.append(replay);
+        }
+
+        list.append(row);
+    });
+}
+
+async function watchDeliveries()
+{
+    state.watchToken += 1;
+    const token = state.watchToken;
+
+    // Poll for up to about 40 seconds, or until nothing is pending
+    for (let i = 0; i < 26 && token === state.watchToken; i += 1) {
+        const result = await call('GET', '/api/deliveries');
+        if (result.status !== 200 || !result.body || !Array.isArray(result.body.items)) {
+            return;
+        }
+        renderDeliveries(result.body.items);
+        markDone('tick3');
+        if (!result.body.items.some((d) => d.status === 'PENDING')) {
+            return;
+        }
+        await sleep(1600);
+    }
+}
+$('btnDeliveries').addEventListener('click', watchDeliveries);
+
+/* ---------- Start the demo ---------- */
+
+setMode(false);
 
 /* ---------- Sidebar highlights the section being read ---------- */
 
