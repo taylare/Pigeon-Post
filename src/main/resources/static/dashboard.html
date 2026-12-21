@@ -263,6 +263,8 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
         </a>
         <nav aria-label="Main">
             <a href="#/overview" data-nav="overview">Overview</a>
+            <a href="#/deliveries" data-nav="deliveries">Deliveries</a>
+            <a href="#/deliveries?status=DEAD" data-nav="dead">Dead letters <span class="badge" id="deadBadge" hidden></span></a>
         </nav>
         <div class="sidefoot">
             <div class="status" aria-live="polite">
@@ -556,6 +558,18 @@ function parseHash()
  * and how to draw it. The first match wins; unknown paths show the overview.
  */
 const VIEWS = [
+    // [deliveries]
+    {
+        pattern: /^\/deliveries$/,
+        nav: (params) => (params.get('status') === 'DEAD' ? 'dead' : 'deliveries'),
+        open: (view, params) => viewDeliveries(view, params)
+    },
+    {
+        pattern: /^\/deliveries\/([0-9a-fA-F-]{36})$/,
+        nav: () => 'deliveries',
+        open: (view, params, match) => viewDelivery(view, match[1])
+    },
+    // [/deliveries]
     {
         pattern: /^\/overview$/,
         nav: () => 'overview',
@@ -725,6 +739,148 @@ function endpointCard(endpoint, onChange)
         endpoint.description ? h('span', { class: 'muted' }, endpoint.description) : null,
         h('div', { class: 'types' }, endpoint.eventTypes.map((t) => h('span', { class: 'type' }, t)))
     );
+}
+
+/* ---------- Deliveries list ---------- */
+
+async function viewDeliveries(view, params)
+{
+    const token = routeToken;
+    const status = params.get('status') || '';
+    const endpointId = params.get('endpointId') || '';
+    const page = Math.max(0, parseInt(params.get('page') || '0', 10) || 0);
+
+    const tableBox = h('div');
+    const pager = h('div', { class: 'pager' });
+
+    function go(changes)
+    {
+        const next = new URLSearchParams(params);
+        Object.entries(changes).forEach(([key, value]) => { if (value) { next.set(key, value); } else { next.delete(key); } });
+        location.hash = '#/deliveries' + (next.toString() ? '?' + next.toString() : '');
+    }
+
+    const statusSelect = h('select', { id: 'fStatus', onchange: (e) => go({ status: e.target.value, page: '' }) },
+        [['', 'All statuses'], ['PENDING', 'Pending'], ['SUCCEEDED', 'Delivered'], ['DEAD', 'Dead']].map(([value, label]) =>
+            h('option', { value: value, selected: value === status }, label))
+    );
+    const endpointSelect = h('select', { id: 'fEndpoint', onchange: (e) => go({ endpointId: e.target.value, page: '' }) },
+        h('option', { value: '' }, 'All endpoints')
+    );
+
+    view.append(
+        pageHead(status === 'DEAD' ? 'Dead letters' : 'Deliveries',
+            status === 'DEAD' ? 'Deliveries that ran out of attempts. Replay them once the receiver is fixed.' : 'Every delivery, newest first.'),
+        h('div', { class: 'filters' },
+            h('div', null, h('label', { for: 'fStatus' }, 'Status'), statusSelect),
+            h('div', null, h('label', { for: 'fEndpoint' }, 'Endpoint'), endpointSelect)
+        ),
+        h('section', { class: 'card flush', 'aria-label': 'Deliveries' }, tableBox, pager)
+    );
+
+    api('GET', '/api/endpoints').then((result) => {
+        if (token !== routeToken || !result.ok) {
+            return;
+        }
+        result.data.forEach((e) => endpointSelect.append(h('option', { value: e.id, selected: e.id === endpointId }, e.url)));
+    });
+
+    async function refresh()
+    {
+        let query = '?size=15&page=' + page;
+        if (status) { query += '&status=' + status; }
+        if (endpointId) { query += '&endpointId=' + endpointId; }
+
+        const result = await api('GET', '/api/deliveries' + query);
+        if (token !== routeToken || !result.ok) {
+            return;
+        }
+
+        const data = result.data;
+        tableBox.replaceChildren(deliveryTable(data.items, (d) => replay(d, refresh)));
+        pager.replaceChildren(
+            h('button', { class: 'btn ghost small', type: 'button', disabled: page <= 0, onclick: () => go({ page: String(page - 1) }) }, 'Previous'),
+            h('span', null, data.totalElements + ' deliveries, page ' + (data.totalPages === 0 ? 0 : data.page + 1) + ' of ' + data.totalPages),
+            h('button', { class: 'btn ghost small', type: 'button', disabled: data.page + 1 >= data.totalPages, onclick: () => go({ page: String(page + 1) }) }, 'Next')
+        );
+    }
+
+    await refresh();
+    startPolling(refresh, 5000);
+}
+
+/* ---------- One delivery ---------- */
+
+async function viewDelivery(view, id)
+{
+    const token = routeToken;
+    const body = h('div', { style: 'display:grid;gap:24px' });
+    view.append(body);
+
+    async function refresh()
+    {
+        const [delivery, attempts] = await Promise.all([
+            api('GET', '/api/deliveries/' + id), api('GET', '/api/deliveries/' + id + '/attempts')
+        ]);
+        if (token !== routeToken) {
+            return;
+        }
+        if (!delivery.ok || !attempts.ok) {
+            if (delivery.status !== 401) {
+                body.replaceChildren(pageHead('Delivery not found', 'It may have been deleted with its endpoint.', h('a', { class: 'btn ghost', href: '#/deliveries' }, 'Back to deliveries')));
+                stopPolling();
+            }
+            return;
+        }
+
+        const d = delivery.data;
+        // The API orders by attempt number. After a replay that interleaves rounds, so show them in time order.
+        const rows = attempts.data.slice().sort((a, b) => new Date(a.attemptedAt) - new Date(b.attemptedAt));
+
+        body.replaceChildren(
+            h('div', null, h('a', { href: '#/deliveries' }, '\u2190 All deliveries')),
+            pageHead(d.eventType || 'Delivery', 'To ' + (d.endpointUrl || d.endpointId),
+                d.status === 'DEAD' ? h('button', { class: 'btn', type: 'button', onclick: () => replay(d, refresh) }, 'Replay delivery') : null),
+            h('section', { class: 'card', 'aria-label': 'Summary' },
+                h('dl', { class: 'kv' },
+                    h('dt', null, 'Status'), h('dd', null, pill(d.status)),
+                    h('dt', null, 'Attempts'), h('dd', null, String(d.attemptCount)),
+                    h('dt', null, d.status === 'PENDING' ? 'Next attempt' : 'Last updated'),
+                    h('dd', null, when(d.status === 'PENDING' ? d.nextAttemptAt : d.updatedAt)),
+                    h('dt', null, 'Last response'), h('dd', null, d.lastStatusCode ? 'HTTP ' + d.lastStatusCode : (d.lastError || 'none yet')),
+                    h('dt', null, 'Created'), h('dd', null, new Date(d.createdAt).toLocaleString()),
+                    h('dt', null, 'Delivery ID'), h('dd', null, h('code', null, d.id)),
+                    h('dt', null, 'Event ID'), h('dd', null, h('code', null, d.eventId))
+                )
+            ),
+            h('section', { class: 'card flush', 'aria-label': 'Attempt log' },
+                h('div', { class: 'cardhead' }, h('h2', null, 'Attempt log')),
+                rows.length === 0
+                    ? h('p', { class: 'empty' }, 'No attempts yet. A worker will pick this up within a couple of seconds.')
+                    : h('div', { class: 'tablewrap' }, h('table', null,
+                        h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'When'), h('th', null, 'Result'), h('th', null, 'Time taken'))),
+                        h('tbody', null, rows.map((a) => h('tr', null,
+                            h('td', null, a.attemptNumber),
+                            h('td', { class: 'muted' }, new Date(a.attemptedAt).toLocaleTimeString() + ' (' + when(a.attemptedAt) + ')'),
+                            h('td', null,
+                                a.statusCode
+                                    ? h('span', { class: 'pill ' + (a.statusCode >= 200 && a.statusCode < 300 ? 'SUCCEEDED' : 'DEAD') }, 'HTTP ' + a.statusCode)
+                                    : h('span', { class: 'pill DEAD' }, a.error || 'No response')
+                            ),
+                            h('td', { class: 'muted' }, a.durationMs + ' ms')
+                        )))
+                    ))
+            )
+        );
+
+        // Stop refreshing once the delivery has settled
+        if (d.status !== 'PENDING') {
+            stopPolling();
+        }
+    }
+
+    await refresh();
+    startPolling(refresh, 3000);
 }
 
 /* ---------- Start ---------- */
