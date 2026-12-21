@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard | Pigeon Post</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root {
+    --bg: #FBF6EF;
+    --panel: #FFFFFF;
+    --lilac: #F3EEFA;
+    --line: #E4DDF2;
+    --ink: #2E2B3F;
+    --muted: #6B6880;
+    --accent: #5A47C4;
+    --accent-dark: #3F2F9E;
+    --good: #1B6B43;
+    --good-bg: #DDF3E8;
+    --warn: #B8741A;
+    --warn-bg: #FFF0D6;
+    --bad: #A12A47;
+    --bad-bg: #FFD9DF;
+    --blue: #1F4E96;
+    --blue-bg: #DCEBFF;
+    --code-bg: #2E2B3F;
+    --code-ink: #EDEBF7;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Bricolage Grotesque", ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.5;
+}
+a { color: var(--accent); }
+a:hover { color: var(--accent-dark); }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+h1 { font-size: 32px; letter-spacing: -0.03em; margin: 0; }
+h2 { font-size: 18px; margin: 0; }
+p { margin: 0; }
+
+/* Shell */
+.layout { display: flex; flex-wrap: wrap; min-height: 100vh; }
+.side {
+    flex: 1 1 232px;
+    max-width: 264px;
+    padding: 28px 16px;
+    background: var(--lilac);
+    border-right: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+.brand { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
+.brand svg { width: 44px; height: 44px; }
+.brand span { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.side nav { display: flex; flex-direction: column; gap: 4px; }
+.side nav a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 14px;
+    color: var(--ink);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 15px;
+}
+.side nav a:hover { background: #FFFFFF; }
+.side nav a[aria-current="page"] { background: #FFFFFF; color: var(--accent-dark); }
+.badge { min-width: 22px; text-align: center; padding: 2px 7px; border-radius: 999px; background: var(--bad-bg); color: var(--bad); font-size: 12px; font-weight: 700; }
+.sidefoot { margin-top: auto; display: grid; gap: 10px; }
+.status { padding: 14px; border-radius: 16px; background: #FFFFFF; border: 1px solid var(--line); font-size: 14px; }
+.status b { display: flex; align-items: center; gap: 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #B9B6D3; display: inline-block; }
+.dot.up { background: #2F9E66; }
+.dot.down { background: #D2476A; }
+.sidefoot small { display: block; color: var(--muted); margin-top: 4px; }
+
+/* minmax(0, 1fr) lets wide tables scroll inside their card instead of stretching the whole page */
+main { flex: 999 1 560px; min-width: 0; padding: 32px 36px 64px; max-width: 1100px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-content: start; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.sub { color: var(--muted); margin-top: 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.btn {
+    font: inherit;
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 14px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #FFFFFF;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.btn:hover { background: var(--accent-dark); color: #FFFFFF; }
+.btn.ghost { background: #FFFFFF; color: var(--accent-dark); border-color: #D9D2EA; }
+.btn.ghost:hover { background: var(--lilac); color: var(--accent-dark); }
+.btn.danger { background: #FFFFFF; color: var(--bad); border-color: #F2B8C4; }
+.btn.danger:hover { background: var(--bad-bg); color: var(--bad); }
+.btn.small { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 20px 22px; }
+.card.flush { padding: 20px 0 8px; }
+.card .cardhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.card.flush .cardhead { padding: 0 22px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+.tile { padding: 16px 18px; border-radius: 20px; display: grid; gap: 4px; text-decoration: none; color: var(--ink); }
+.tile .label { font-size: 14px; font-weight: 600; }
+.tile .num { font-size: 36px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; color: var(--ink); }
+.tile .note { font-size: 13px; }
+a.tile:hover { filter: brightness(0.97); }
+
+.pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.pill.PENDING { background: var(--warn-bg); color: var(--warn); }
+.pill.SUCCEEDED, .pill.on { background: var(--good-bg); color: var(--good); }
+.pill.DEAD { background: var(--bad-bg); color: var(--bad); }
+.pill.off { background: #ECE9F3; color: var(--muted); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: #FFFFFF;
+    color: var(--ink);
+    cursor: pointer;
+}
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 620px; }
+th { text-align: left; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 10px 12px; border-bottom: 1px solid #F0EBF7; vertical-align: middle; }
+th:first-child, td:first-child { padding-left: 22px; }
+th:last-child, td:last-child { padding-right: 22px; }
+tbody tr:last-child td { border-bottom: 0; }
+td.clip { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.muted, .muted { color: var(--muted); }
+td.right { text-align: right; white-space: nowrap; }
+.empty { padding: 28px 22px; color: var(--muted); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; }
+.ep { padding: 14px 16px; border-radius: 16px; background: #FBF8FF; border: 1px solid #ECE6F5; display: grid; gap: 8px; min-width: 0; }
+.ep .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ep .url { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
+.types { display: flex; flex-wrap: wrap; gap: 6px; }
+.type { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; padding: 2px 8px; border-radius: 8px; background: #FFFFFF; border: 1px solid var(--line); }
+
+form { display: grid; gap: 14px; }
+label { font-size: 13px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 4px; }
+input[type=text], input[type=password], select, textarea {
+    font: inherit;
+    font-size: 15px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #FFFFFF;
+    color: var(--ink);
+    min-height: 44px;
+}
+textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; min-height: 120px; resize: vertical; }
+.hint { font-size: 13px; color: var(--muted); }
+.formrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.filters > div { min-width: 180px; }
+
+pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--code-ink); border-radius: 14px; overflow: auto; font-size: 13px; line-height: 1.5; }
+.secret { border: 2px solid #F2A65A; background: #FFF7EA; border-radius: 16px; padding: 16px 18px; display: grid; gap: 10px; }
+.secret code { background: #FFFFFF; border: 1px solid #F2D9B5; padding: 10px 12px; border-radius: 10px; word-break: break-all; font-size: 14px; }
+
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; font-size: 14px; }
+.kv dt { color: var(--muted); font-weight: 600; }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 22px 14px; font-size: 14px; color: var(--muted); }
+
+.toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--ink);
+    color: #FFFFFF;
+    padding: 12px 18px;
+    border-radius: 14px;
+    font-weight: 600;
+    font-size: 14px;
+    max-width: min(90vw, 520px);
+    z-index: 10;
+}
+.toast.bad { background: var(--bad); }
+
+/* Sign in */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+.login .card { width: min(100%, 420px); display: grid; gap: 16px; }
+.login .brand { justify-content: center; }
+.error { color: var(--bad); font-weight: 600; font-size: 14px; }
+
+@media (max-width: 860px) {
+    .side { position: static; height: auto; max-width: none; flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); }
+    .side nav { flex-direction: row; flex-wrap: wrap; }
+    .sidefoot { margin-top: 0; }
+    main { padding: 24px 16px 56px; }
+}
+</style>
+</head>
+<body>
+
+<noscript><p style="padding:24px">The dashboard needs JavaScript.</p></noscript>
+
+<!-- Sign in -->
+<div class="login" id="loginView" hidden>
+    <div class="card">
+        <a class="brand" href="/" aria-label="Pigeon Post home">
+            <svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><use href="#pigeon"/></svg>
+            <span>Pigeon<br>Post</span>
+        </a>
+        <div>
+            <h1 style="font-size:24px">Sign in</h1>
+            <p class="sub">Enter the API key for this server. It stays in this browser tab and is cleared when you close it.</p>
+        </div>
+        <form id="loginForm">
+            <div>
+                <label for="keyInput">API key</label>
+                <input type="password" id="keyInput" autocomplete="off" spellcheck="false" required>
+            </div>
+            <p class="error" id="loginError" role="alert" hidden></p>
+            <button class="btn" type="submit" id="loginBtn">Sign in</button>
+        </form>
+        <p class="hint">No key? The <a href="/">demo page</a> has a simulated mode and the API docs.</p>
+    </div>
+</div>
+
+<!-- App -->
+<div class="layout" id="appView" hidden>
+    <aside class="side">
+        <a class="brand" href="/" aria-label="Pigeon Post home">
+            <svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><use href="#pigeon"/></svg>
+            <span>Pigeon<br>Post</span>
+        </a>
+        <nav aria-label="Main">
+            <a href="#/overview" data-nav="overview">Overview</a>
+        </nav>
+        <div class="sidefoot">
+            <div class="status" aria-live="polite">
+                <b><span class="dot" id="healthDot"></span><span id="healthText">Checking</span></b>
+                <small id="healthSub"></small>
+            </div>
+            <button class="btn ghost" type="button" id="signOut">Sign out</button>
+        </div>
+    </aside>
+    <main id="view" tabindex="-1"></main>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<!-- The pixel pigeon, drawn once and reused -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+        <g id="pigeon">
+            <rect x="6" y="0" width="3" height="1" fill="#B9B6D3"/>
+            <rect x="5" y="1" width="5" height="1" fill="#B9B6D3"/>
+            <rect x="5" y="2" width="2" height="1" fill="#B9B6D3"/><rect x="7" y="2" width="1" height="1" fill="#2E2B3F"/><rect x="8" y="2" width="2" height="1" fill="#B9B6D3"/><rect x="10" y="2" width="2" height="1" fill="#F2A65A"/>
+            <rect x="5" y="3" width="5" height="1" fill="#B9B6D3"/><rect x="10" y="3" width="1" height="1" fill="#F2A65A"/>
+            <rect x="6" y="4" width="3" height="1" fill="#B9B6D3"/>
+            <rect x="3" y="5" width="7" height="1" fill="#B9B6D3"/>
+            <rect x="1" y="6" width="4" height="1" fill="#8F8BB5"/><rect x="5" y="6" width="4" height="1" fill="#EDEBF7"/><rect x="9" y="6" width="2" height="1" fill="#B9B6D3"/>
+            <rect x="0" y="7" width="1" height="1" fill="#B9B6D3"/><rect x="1" y="7" width="4" height="1" fill="#8F8BB5"/><rect x="5" y="7" width="5" height="1" fill="#EDEBF7"/><rect x="10" y="7" width="1" height="1" fill="#B9B6D3"/>
+            <rect x="0" y="8" width="2" height="1" fill="#B9B6D3"/><rect x="2" y="8" width="3" height="1" fill="#8F8BB5"/><rect x="5" y="8" width="5" height="1" fill="#EDEBF7"/><rect x="10" y="8" width="1" height="1" fill="#B9B6D3"/>
+            <rect x="1" y="9" width="4" height="1" fill="#B9B6D3"/><rect x="5" y="9" width="4" height="1" fill="#EDEBF7"/><rect x="9" y="9" width="1" height="1" fill="#B9B6D3"/>
+            <rect x="2" y="10" width="7" height="1" fill="#B9B6D3"/>
+            <rect x="5" y="11" width="1" height="1" fill="#F2A65A"/><rect x="7" y="11" width="1" height="1" fill="#F2A65A"/>
+        </g>
+    </defs>
+</svg>
+
+<script>
+'use strict';
+
+/* ---------- Tiny helpers ---------- */
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Builds an element. Strings become text nodes (never HTML), so data from the API
+ * can never inject markup. Props starting with "on" are event listeners.
+ */
+function h(tag, props, ...children)
+{
+    const node = document.createElement(tag);
+
+    Object.entries(props || {}).forEach(([name, value]) => {
+        if (value === null || value === undefined || value === false) {
+            return;
+        }
+        if (name === 'class') {
+            node.className = value;
+        } else if (name.startsWith('on') && typeof value === 'function') {
+            node.addEventListener(name.slice(2).toLowerCase(), value);
+        } else if (value === true) {
+            node.setAttribute(name, '');
+        } else {
+            node.setAttribute(name, String(value));
+        }
+    });
+
+    children.flat().forEach((child) => {
+        if (child === null || child === undefined || child === false) {
+            return;
+        }
+        node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    });
+
+    return node;
+}
+
+/** "12s ago", "in 4m", or a date for anything older than a day. */
+function when(iso)
+{
+    if (!iso) {
+        return 'none';
+    }
+    const diffSeconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+    const abs = Math.abs(diffSeconds);
+    let text;
+
+    if (abs < 5) {
+        return 'just now';
+    } else if (abs < 60) {
+        text = abs + 's';
+    } else if (abs < 3600) {
+        text = Math.round(abs / 60) + 'm';
+    } else if (abs < 86400) {
+        text = Math.round(abs / 3600) + 'h';
+    } else {
+        return new Date(iso).toLocaleString();
+    }
+    return diffSeconds < 0 ? text + ' ago' : 'in ' + text;
+}
+
+function pill(status)
+{
+    return h('span', { class: 'pill ' + status }, status === 'SUCCEEDED' ? 'Delivered' : status === 'DEAD' ? 'Dead' : 'Pending');
+}
+
+let toastTimer = null;
+function toast(message, bad)
+{
+    const box = $('toast');
+    box.textContent = message;
+    box.className = 'toast' + (bad ? ' bad' : '');
+    box.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { box.hidden = true; }, 4000);
+}
+
+async function copyText(text, button)
+{
+    const original = button.textContent;
+    try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied';
+    } catch (error) {
+        button.textContent = 'Press Ctrl+C';
+    }
+    setTimeout(() => { button.textContent = original; }, 1500);
+}
+
+/* ---------- Session and API client ---------- */
+
+const session = { key: '' };
+
+// sessionStorage lasts only for this tab. It can throw in private modes, so every use is guarded.
+function loadKey()
+{
+    try { return sessionStorage.getItem('pigeonpost.key') || ''; } catch (error) { return ''; }
+}
+function saveKey(key)
+{
+    try {
+        if (key) { sessionStorage.setItem('pigeonpost.key', key); } else { sessionStorage.removeItem('pigeonpost.key'); }
+    } catch (error) { /* a missing store just means signing in again after a refresh */ }
+}
+
+/** Calls the API with the stored key. A 401 signs the user out. */
+async function api(method, path, body, headers)
+{
+    const options = { method: method, headers: Object.assign({ 'X-API-Key': session.key }, headers || {}) };
+    if (body !== undefined) {
+        options.headers['Content-Type'] = 'application/json';
+        options.body = JSON.stringify(body);
+    }
+
+    let response;
+    try {
+        response = await fetch(path, options);
+    } catch (error) {
+        return { status: 0, ok: false, data: { detail: 'Cannot reach the server.' } };
+    }
+
+    if (response.status === 401) {
+        signOut('That key was not accepted. Please sign in again.');
+        return { status: 401, ok: false, data: null };
+    }
+
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (error) { data = { detail: text }; }
+    return { status: response.status, ok: response.ok, data: data };
+}
+
+/** Pulls a readable message out of a problem+json response. */
+function problemText(result)
+{
+    const data = result.data || {};
+    const fields = data.errors ? Object.entries(data.errors).map(([field, message]) => field + ' ' + message).join('. ') : '';
+    return fields || data.detail || data.title || 'Something went wrong (HTTP ' + result.status + ').';
+}
+
+/* ---------- Sign in and out ---------- */
+
+function showLogin(message)
+{
+    $('appView').hidden = true;
+    $('loginView').hidden = false;
+    const error = $('loginError');
+    error.hidden = !message;
+    error.textContent = message || '';
+    $('keyInput').focus();
+}
+
+function signOut(message)
+{
+    session.key = '';
+    saveKey('');
+    stopPolling();
+    showLogin(message);
+}
+$('signOut').addEventListener('click', () => signOut(''));
+
+$('loginForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = $('loginBtn');
+    button.disabled = true;
+    session.key = $('keyInput').value.trim();
+
+    const result = await fetch('/api/stats', { headers: { 'X-API-Key': session.key } }).catch(() => null);
+    button.disabled = false;
+
+    if (!result) {
+        showLogin('Cannot reach the server.');
+    } else if (result.status === 401) {
+        session.key = '';
+        showLogin('That key was not accepted.');
+    } else if (!result.ok) {
+        showLogin('The server answered with HTTP ' + result.status + '.');
+    } else {
+        saveKey(session.key);
+        $('keyInput').value = '';
+        showApp();
+    }
+});
+
+function showApp()
+{
+    $('loginView').hidden = true;
+    $('appView').hidden = false;
+    if (!location.hash || location.hash === '#') {
+        location.hash = '#/overview';
+    } else {
+        route();
+    }
+    checkHealth();
+}
+
+/* ---------- Sidebar: health and dead letter badge ---------- */
+
+async function checkHealth()
+{
+    try {
+        const response = await fetch('/actuator/health', { cache: 'no-store' });
+        const body = await response.json();
+        const up = body.status === 'UP';
+        $('healthDot').className = 'dot ' + (up ? 'up' : 'down');
+        $('healthText').textContent = up ? 'Workers healthy' : 'Service is down';
+        $('healthSub').textContent = 'Checked ' + new Date().toLocaleTimeString();
+    } catch (error) {
+        $('healthDot').className = 'dot down';
+        $('healthText').textContent = 'Cannot reach service';
+        $('healthSub').textContent = '';
+    }
+}
+setInterval(() => { if (session.key) { checkHealth(); } }, 30000);
+
+function setDeadBadge(count)
+{
+    const badge = $('deadBadge');
+    if (!badge) {
+        return;
+    }
+    badge.hidden = !count;
+    badge.textContent = String(count);
+}
+
+/* ---------- Router ---------- */
+
+let pollTimer = null;
+let routeToken = 0;
+
+function stopPolling()
+{
+    clearInterval(pollTimer);
+    pollTimer = null;
+}
+
+/** Runs refresh() every few seconds while the current view is open and the tab is visible. */
+function startPolling(refresh, ms)
+{
+    stopPolling();
+    pollTimer = setInterval(() => { if (!document.hidden && session.key) { refresh(); } }, ms);
+}
+
+function parseHash()
+{
+    const raw = location.hash.replace(/^#/, '') || '/overview';
+    const [path, query] = raw.split('?');
+    return { path: path, params: new URLSearchParams(query || '') };
+}
+
+/**
+ * One entry per page: which hash path it answers, which sidebar link to highlight,
+ * and how to draw it. The first match wins; unknown paths show the overview.
+ */
+const VIEWS = [
+    {
+        pattern: /^\/overview$/,
+        nav: () => 'overview',
+        open: (view) => viewOverview(view)
+    }
+];
+
+function route()
+{
+    if (!session.key) {
+        return;
+    }
+    stopPolling();
+    routeToken += 1;
+
+    const { path, params } = parseHash();
+    const view = $('view');
+    view.replaceChildren();
+
+    const entry = VIEWS.find((candidate) => candidate.pattern.test(path)) || VIEWS[VIEWS.length - 1];
+    entry.open(view, params, path.match(entry.pattern));
+
+    const navKey = entry.nav(params);
+    document.querySelectorAll('[data-nav]').forEach((link) => {
+        if (link.dataset.nav === navKey) {
+            link.setAttribute('aria-current', 'page');
+        } else {
+            link.removeAttribute('aria-current');
+        }
+    });
+    window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', route);
+
+/* ---------- Shared building blocks ---------- */
+
+function pageHead(title, subtitle, actions)
+{
+    return h('header', { class: 'head' },
+        h('div', null, h('h1', null, title), subtitle ? h('p', { class: 'sub' }, subtitle) : null),
+        actions ? h('div', { class: 'actions' }, actions) : null
+    );
+}
+
+/** A table of deliveries. Used by the overview and the deliveries page. */
+function deliveryTable(items, onReplay)
+{
+    if (items.length === 0) {
+        return h('p', { class: 'empty' }, 'No deliveries here yet.');
+    }
+
+    const rows = items.map((d) => h('tr', null,
+        h('td', { class: 'clip' }, h('a', { href: '#/deliveries/' + d.id }, d.eventType || d.eventId.slice(0, 8))),
+        h('td', { class: 'clip muted', title: d.endpointUrl }, d.endpointUrl || d.endpointId.slice(0, 8)),
+        h('td', null, pill(d.status)),
+        h('td', null, d.attemptCount),
+        h('td', { class: 'muted' }, d.status === 'PENDING' ? 'next ' + when(d.nextAttemptAt) : when(d.updatedAt)),
+        h('td', { class: 'right' },
+            d.status === 'DEAD'
+                ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => onReplay(d) }, 'Replay')
+                : null
+        )
+    ));
+
+    return h('div', { class: 'tablewrap' },
+        h('table', null,
+            h('thead', null, h('tr', null,
+                h('th', null, 'Event'), h('th', null, 'Endpoint'), h('th', null, 'Status'),
+                h('th', null, 'Tries'), h('th', null, 'When'), h('th', null, '')
+            )),
+            h('tbody', null, rows)
+        )
+    );
+}
+
+async function replay(delivery, afterwards)
+{
+    const result = await api('POST', '/api/deliveries/' + delivery.id + '/retry');
+    if (result.ok) {
+        toast('Queued for another round of attempts.');
+        afterwards();
+    } else if (result.status !== 401) {
+        toast(problemText(result), true);
+    }
+}
+
+/* ---------- Overview ---------- */
+
+async function viewOverview(view)
+{
+    const token = routeToken;
+    let filter = '';
+
+    const tiles = h('section', { class: 'tiles', 'aria-label': 'At a glance' });
+    const deliveriesBox = h('div');
+    const endpointsBox = h('div', { class: 'cards' });
+
+    const chips = [['', 'All'], ['PENDING', 'Pending'], ['SUCCEEDED', 'Delivered'], ['DEAD', 'Dead']].map(([value, label]) =>
+        h('button', {
+            class: 'chip', type: 'button', 'data-filter': value, 'aria-pressed': String(value === filter),
+            onclick: () => { filter = value; chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.filter === filter))); refresh(); }
+        }, label)
+    );
+
+    view.append(
+        pageHead('Overview', 'How your webhooks are doing right now.', [
+            h('a', { class: 'btn ghost', href: '#/endpoints' }, 'Add endpoint'),
+            h('a', { class: 'btn', href: '#/events' }, 'Send test event')
+        ]),
+        tiles,
+        h('section', { class: 'card flush', 'aria-label': 'Recent deliveries' },
+            h('div', { class: 'cardhead' }, h('h2', null, 'Recent deliveries'), h('div', { class: 'chips' }, chips)),
+            deliveriesBox
+        ),
+        h('section', { class: 'card', 'aria-label': 'Endpoints' },
+            h('div', { class: 'cardhead' }, h('h2', null, 'Endpoints'), h('a', { href: '#/endpoints' }, 'Manage')),
+            endpointsBox
+        )
+    );
+
+    async function refresh()
+    {
+        const query = '?size=8' + (filter ? '&status=' + filter : '');
+        const [stats, deliveries, endpoints] = await Promise.all([
+            api('GET', '/api/stats'), api('GET', '/api/deliveries' + query), api('GET', '/api/endpoints')
+        ]);
+        if (token !== routeToken || !stats.ok || !deliveries.ok || !endpoints.ok) {
+            return;
+        }
+
+        const s = stats.data;
+        setDeadBadge(s.dead);
+        tiles.replaceChildren(
+            tile('Pending', s.pending, 'waiting to be sent', 'var(--warn-bg)', 'var(--warn)', '#/deliveries?status=PENDING'),
+            tile('Delivered', s.succeeded, 'acknowledged by receivers', 'var(--good-bg)', 'var(--good)', '#/deliveries?status=SUCCEEDED'),
+            tile('Dead letters', s.dead, s.dead ? 'need a replay' : 'all clear', 'var(--bad-bg)', 'var(--bad)', '#/deliveries?status=DEAD'),
+            tile('Endpoints', s.activeEndpoints + '/' + s.totalEndpoints, 'active of total', '#E6E1FA', 'var(--accent-dark)', '#/endpoints'),
+            tile('Events today', s.eventsLast24h, 'published in 24 hours', 'var(--blue-bg)', 'var(--blue)', '#/events')
+        );
+
+        deliveriesBox.replaceChildren(deliveryTable(deliveries.data.items, (d) => replay(d, refresh)));
+        endpointsBox.replaceChildren(...(endpoints.data.length
+            ? endpoints.data.map((e) => endpointCard(e, refresh))
+            : [h('p', { class: 'muted' }, 'No endpoints yet. Add one to start receiving events.')]));
+    }
+
+    await refresh();
+    startPolling(refresh, 5000);
+}
+
+function tile(label, value, note, bg, fg, href)
+{
+    return h('a', { class: 'tile', href: href, style: 'background:' + bg },
+        h('span', { class: 'label', style: 'color:' + fg }, label),
+        h('span', { class: 'num' }, value),
+        h('span', { class: 'note', style: 'color:' + fg }, note)
+    );
+}
+
+function endpointCard(endpoint, onChange)
+{
+    return h('div', { class: 'ep' },
+        h('div', { class: 'top' },
+            h('span', { class: 'url' }, endpoint.url),
+            h('span', { class: 'pill ' + (endpoint.active ? 'on' : 'off') }, endpoint.active ? 'Active' : 'Paused')
+        ),
+        endpoint.description ? h('span', { class: 'muted' }, endpoint.description) : null,
+        h('div', { class: 'types' }, endpoint.eventTypes.map((t) => h('span', { class: 'type' }, t)))
+    );
+}
+
+/* ---------- Start ---------- */
+
+session.key = loadKey();
+if (session.key) {
+    // Confirm the stored key still works before showing the app
+    fetch('/api/stats', { headers: { 'X-API-Key': session.key } })
+        .then((response) => { if (response.ok) { showApp(); } else { signOut(''); } })
+        .catch(() => signOut('Cannot reach the server.'));
+} else {
+    showLogin('');
+}
+</script>
+</body>
+</html>

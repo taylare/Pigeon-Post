@@ -31,8 +31,9 @@ public class SecurityConfig
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(requests -> requests
                 .requestMatchers("/actuator/health/**").permitAll()
-                // The demo and documentation page is plain static content with no data in it
-                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.svg").permitAll()
+                // The demo, docs and dashboard pages are plain static files with no data in them.
+                // The dashboard asks for the API key itself and every call it makes is checked as usual.
+                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/dashboard.html", "/favicon.svg").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(errors -> errors
                 .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))

@@ -112,6 +112,7 @@ class WebhookFlowIntegrationTest extends PostgresIntegrationTest
         // The static demo and docs page needs no key
         mockMvc.perform(get("/")).andExpect(status().isOk());
         mockMvc.perform(get("/index.html")).andExpect(status().isOk());
+        mockMvc.perform(get("/dashboard.html")).andExpect(status().isOk());
         mockMvc.perform(get("/favicon.svg")).andExpect(status().isOk());
 
         // Opening up the page must not open up anything else
