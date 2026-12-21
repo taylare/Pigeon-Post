@@ -209,6 +209,20 @@ pre {
 .drow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #FFFFFF; font-size: 14px; }
 .drow code { font-size: 12px; color: var(--muted); }
 
+/* Guided demo */
+.autoplay { display: flex; flex-wrap: wrap; gap: 10px; }
+.narration {
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--lilac);
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 15px;
+    min-height: 54px;
+}
+.step { transition: outline-color 0.2s; outline: 3px solid transparent; outline-offset: 2px; }
+.step.glow { outline-color: var(--accent); }
+
 /* API reference */
 details.ep { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 10px; }
 details.ep summary { cursor: pointer; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; list-style: none; }
@@ -347,8 +361,10 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         </div>
         <p class="note" id="modeNote">Simulated mode: no network calls are made. The responses use the same shapes as the real API, and time is sped up so retries are quick to watch.</p>
 
+        <div class="narration" id="narration" aria-live="polite" hidden></div>
+
         <div class="steps">
-            <div class="step card">
+            <div class="step card" id="step1">
                 <h3><span class="tick" id="tick1">1</span> Register a receiver</h3>
                 <div>
                     <label for="epUrl">Receiver URL</label>
@@ -360,7 +376,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
                 </div>
                 <button class="btn" type="button" id="btnEndpoint">POST /api/endpoints</button>
             </div>
-            <div class="step card">
+            <div class="step card" id="step2">
                 <h3><span class="tick" id="tick2">2</span> Publish an event</h3>
                 <div>
                     <label for="evType">Event type</label>
@@ -373,7 +389,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
                 <label class="check" id="failRow"><input type="checkbox" id="failBox"> Make the simulated receiver fail</label>
                 <button class="btn" type="button" id="btnEvent">POST /api/events</button>
             </div>
-            <div class="step card">
+            <div class="step card" id="step3">
                 <h3><span class="tick" id="tick3">3</span> Watch deliveries</h3>
                 <p class="note">Lists the delivery log and refreshes while anything is still pending.</p>
                 <div class="row">
