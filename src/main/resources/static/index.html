@@ -277,6 +277,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         <a href="#how">How it works</a>
         <a href="#demo">Try it</a>
         <a href="#api">API reference</a>
+        <a href="#receiving">Receiving webhooks</a>
         <a href="#about">About</a>
     </nav>
     <div class="status" aria-live="polite">
@@ -412,6 +413,47 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     </div>
     <h3>Endpoints</h3>
     <div id="reference"></div>
+</section>
+
+<section id="receiving">
+    <h2>Receiving webhooks</h2>
+    <p>Each delivery is an HTTP <code>POST</code> with a JSON body in this envelope. Your event's data sits under <code>data</code>.</p>
+    <pre>{
+  "id": "5b1f0c9e-1c3a-4a53-9d5e-5f1d6a0b7c11",
+  "type": "order.created",
+  "createdAt": "2026-12-21T01:36:12.481Z",
+  "data": { "orderId": 42, "total": "19.99" }
+}</pre>
+    <h3>Headers</h3>
+    <div class="card"><div class="tablewrap">
+    <table>
+        <tr><th>Header</th><th>Meaning</th></tr>
+        <tr><td><code>Pigeon-Signature</code></td><td><code>t=&lt;unix seconds&gt;,v1=&lt;hex HMAC&gt;</code>. See below.</td></tr>
+        <tr><td><code>Pigeon-Event-Id</code></td><td>The event's ID. Use it to ignore duplicates.</td></tr>
+        <tr><td><code>Pigeon-Event-Type</code></td><td>The event type, for example <code>order.created</code>.</td></tr>
+        <tr><td><code>Pigeon-Delivery-Id</code></td><td>This delivery's ID, to correlate with the delivery log.</td></tr>
+        <tr><td><code>Pigeon-Attempt</code></td><td>Attempt number, starting at 1.</td></tr>
+    </table>
+    </div></div>
+    <p style="margin-top:12px">Reply with any <code>2xx</code> status to acknowledge. Anything else, a timeout, or a connection error counts as a failure and is retried. The response body is ignored.</p>
+
+    <h3>Verifying the signature</h3>
+    <p>The signature is <code>HMAC-SHA256</code> of <code>"&lt;timestamp&gt;.&lt;raw body&gt;"</code>, keyed with the endpoint's <code>signingSecret</code>, written as lowercase hex. Verify against the raw request body, compare in constant time, and reject timestamps more than a few minutes old so captured requests cannot be replayed.</p>
+    <div class="tabs" role="group" aria-label="Language">
+        <button type="button" id="langPhp" aria-pressed="true">PHP</button>
+        <button type="button" id="langNode" aria-pressed="false">Node.js</button>
+    </div>
+    <div class="codewrap"><button class="copy" type="button" id="copySnippet">Copy</button><pre id="snippet" tabindex="0"></pre></div>
+
+    <h3>Retry schedule</h3>
+    <p>Delays double from 30 seconds up to a cap of 1 hour, and each wait is picked at random between half and the full amount ("equal jitter"), so a recovering receiver is not hit by every retry at once.</p>
+    <div class="card"><div class="tablewrap">
+    <table>
+        <tr><th>After attempt</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th></tr>
+        <tr><th>Wait before the next try</th><td>15 to 30 s</td><td>30 to 60 s</td><td>1 to 2 min</td><td>2 to 4 min</td><td>4 to 8 min</td><td>8 to 16 min</td><td>16 to 32 min</td><td>DEAD</td></tr>
+    </table>
+    </div></div>
+    <p class="note" style="margin-top:8px">Delivery statuses: <code>PENDING</code> (waiting for its first or next attempt), <code>SUCCEEDED</code>, and <code>DEAD</code> (out of attempts, replayable).</p>
 </section>
 
 <section id="about">
@@ -1061,6 +1103,126 @@ function renderReference()
     });
 }
 renderReference();
+
+/* ---------- Signature verification snippets ---------- */
+
+const SNIPPETS = {
+    php: `<?php
+
+declare(strict_types=1);
+
+// How old a signature may be before we reject it (guards against replay)
+const TOLERANCE_SECONDS = 300;
+
+function verifyPigeonSignature(string $secret, string $header, string $body): bool
+{
+    $timestamp = null;
+    $signature = null;
+
+    // The header looks like: t=1700000000,v1=<hex>
+    foreach (explode(',', $header) as $part) {
+        [$key, $value] = array_pad(explode('=', trim($part), 2), 2, '');
+
+        if ($key === 't') {
+            $timestamp = (int) $value;
+        } elseif ($key === 'v1') {
+            $signature = $value;
+        }
+    }
+
+    if ($timestamp === null || $signature === null) {
+        return false;
+    }
+
+    if (abs(time() - $timestamp) > TOLERANCE_SECONDS) {
+        return false;
+    }
+
+    // Sign "timestamp.rawBody" with the endpoint's signing secret
+    $expected = hash_hmac('sha256', $timestamp . '.' . $body, $secret);
+
+    // hash_equals compares in constant time
+    return hash_equals($expected, $signature);
+}
+
+$secret = getenv('PIGEON_SIGNING_SECRET');
+$rawBody = file_get_contents('php://input');
+$header = $_SERVER['HTTP_PIGEON_SIGNATURE'] ?? '';
+
+if (!verifyPigeonSignature($secret, $header, $rawBody)) {
+    http_response_code(401);
+    exit;
+}
+
+$event = json_decode($rawBody, true);
+// Use $_SERVER['HTTP_PIGEON_EVENT_ID'] to skip events you have already handled
+
+http_response_code(200);`,
+
+    node: `const crypto = require('node:crypto');
+const express = require('express');
+
+// How old a signature may be before we reject it (guards against replay)
+const TOLERANCE_SECONDS = 300;
+const secret = process.env.PIGEON_SIGNING_SECRET;
+
+function verifyPigeonSignature(secret, header, rawBody) {
+    // The header looks like: t=1700000000,v1=<hex>
+    const parts = Object.fromEntries(
+        String(header || '').split(',').map((part) => part.trim().split('='))
+    );
+    const timestamp = Number(parts.t);
+    const signature = parts.v1;
+
+    if (!Number.isFinite(timestamp) || !signature) {
+        return false;
+    }
+    if (Math.abs(Date.now() / 1000 - timestamp) > TOLERANCE_SECONDS) {
+        return false;
+    }
+
+    // Sign "timestamp.rawBody" with the endpoint's signing secret
+    const expected = crypto
+        .createHmac('sha256', secret)
+        .update(timestamp + '.' + rawBody)
+        .digest('hex');
+
+    const a = Buffer.from(expected);
+    const b = Buffer.from(signature);
+
+    // timingSafeEqual needs equal lengths and compares in constant time
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+const app = express();
+
+// Keep the raw body: the signature covers the exact bytes that were sent
+app.post('/hooks/orders', express.raw({ type: 'application/json' }), (req, res) => {
+    const rawBody = req.body.toString('utf8');
+
+    if (!verifyPigeonSignature(secret, req.get('Pigeon-Signature'), rawBody)) {
+        return res.sendStatus(401);
+    }
+
+    const event = JSON.parse(rawBody);
+    // Use req.get('Pigeon-Event-Id') to skip events you have already handled
+    res.sendStatus(200);
+});`
+};
+
+let currentLang = 'php';
+
+function showSnippet(lang)
+{
+    currentLang = lang;
+    $('snippet').textContent = SNIPPETS[lang];
+    $('langPhp').setAttribute('aria-pressed', String(lang === 'php'));
+    $('langNode').setAttribute('aria-pressed', String(lang === 'node'));
+}
+$('langPhp').addEventListener('click', () => showSnippet('php'));
+$('langNode').addEventListener('click', () => showSnippet('node'));
+$('copySnippet').addEventListener('click', () => copyText(SNIPPETS[currentLang], $('copySnippet')));
+showSnippet('php');
 
 /* ---------- Sidebar highlights the section being read ---------- */
 
