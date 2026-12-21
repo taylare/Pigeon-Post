@@ -3,6 +3,7 @@ package com.pigeonpost.security;
 import com.pigeonpost.config.PigeonPostProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -12,7 +13,8 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Stateless API key security. Everything except the health probe needs the key.
+ * Stateless API key security. Everything except the health probe and the public demo and
+ * documentation page (a static file) needs the key.
  * CSRF protection is off because there are no browser sessions or cookies to forge.
  */
 @Configuration
@@ -29,6 +31,8 @@ public class SecurityConfig
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(requests -> requests
                 .requestMatchers("/actuator/health/**").permitAll()
+                // The demo and documentation page is plain static content with no data in it
+                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.svg").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(errors -> errors
                 .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))

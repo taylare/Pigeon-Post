@@ -106,6 +106,19 @@ class WebhookFlowIntegrationTest extends PostgresIntegrationTest
         mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
     }
 
+    @Test
+    void demoPageIsPublicButTheApiStaysLocked() throws Exception
+    {
+        // The static demo and docs page needs no key
+        mockMvc.perform(get("/")).andExpect(status().isOk());
+        mockMvc.perform(get("/index.html")).andExpect(status().isOk());
+        mockMvc.perform(get("/favicon.svg")).andExpect(status().isOk());
+
+        // Opening up the page must not open up anything else
+        mockMvc.perform(get("/api/deliveries")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/some-other-path")).andExpect(status().isUnauthorized());
+    }
+
     // ------------------------------------------------------------- happy path
 
     @Test
