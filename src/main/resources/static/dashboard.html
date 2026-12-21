@@ -184,6 +184,12 @@ input[type=text], input[type=password], select, textarea {
 }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; min-height: 120px; resize: vertical; }
 .hint { font-size: 13px; color: var(--muted); }
+.topics { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.topics legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.topic { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line, #e6dfd4); border-radius: 12px; background: #fff; cursor: pointer; }
+.topic input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.topic b, .topic small { display: block; }
+.topic small { color: var(--muted); font-size: 13px; }
 .bigstatus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 17px; }
 details.tech { margin-top: 14px; color: var(--muted); font-size: 14px; }
 details.tech summary { cursor: pointer; }
@@ -1044,7 +1050,25 @@ async function viewDelivery(view, id)
     startPolling(refresh, 3000);
 }
 
-/* ---------- Endpoints ---------- */
+/* ---------- Destinations ---------- */
+
+// What a destination can receive, as plain choices. Each maps to the message-type pattern the API understands.
+const TOPICS = [
+    { value: '*', label: 'Everything', note: 'Every kind of message' },
+    { value: 'order.*', label: 'Orders', note: 'New orders and shipping updates' },
+    { value: 'invoice.*', label: 'Invoices', note: 'Invoices and payments' },
+    { value: 'customer.*', label: 'Customers', note: 'New and changed customers' }
+];
+
+/** Turns an API error into something readable, with a clearer message for the one mistake people make most. */
+function friendlyProblem(result)
+{
+    const detail = String((result.data && result.data.detail) || '');
+    if (/private|internal|loopback|link-local/i.test(detail)) {
+        return 'That address points to a private network, which is not allowed. Please use a public website address.';
+    }
+    return problemText(result);
+}
 
 async function viewEndpoints(view)
 {
@@ -1052,21 +1076,47 @@ async function viewEndpoints(view)
     const secretBox = h('div');
     const listBox = h('div');
 
-    const urlInput = h('input', { type: 'text', id: 'epUrl', required: true, placeholder: 'https://example.com/hooks', spellcheck: 'false' });
-    const descInput = h('input', { type: 'text', id: 'epDesc', placeholder: 'Order service' });
-    const typesInput = h('input', { type: 'text', id: 'epTypes', placeholder: 'order.*, invoice.paid  (empty means all events)', spellcheck: 'false' });
+    const nameInput = h('input', { type: 'text', id: 'epDesc', required: true, placeholder: 'For example: Shop orders' });
+    const urlInput = h('input', { type: 'text', id: 'epUrl', required: true, placeholder: 'https://', spellcheck: 'false', inputmode: 'url' });
+    const typesInput = h('input', { type: 'text', id: 'epTypes', placeholder: 'order.created, invoice.*', spellcheck: 'false' });
     const formError = h('p', { class: 'error', role: 'alert', hidden: true });
+
+    // "Everything" and the specific topics exclude each other, so the choice is never contradictory
+    const boxes = TOPICS.map((topic) => h('input', {
+        type: 'checkbox', id: 'topic-' + topic.value.replace(/\W/g, ''), value: topic.value, checked: topic.value === '*',
+        onchange: (event) => {
+            boxes.forEach((other) => {
+                if (other !== event.target && event.target.checked && (event.target.value === '*' || other.value === '*')) {
+                    other.checked = false;
+                }
+            });
+        }
+    }));
+    const topicRows = TOPICS.map((topic, index) => h('label', { class: 'topic', for: boxes[index].id },
+        boxes[index], h('span', null, h('b', null, topic.label), h('small', null, topic.note))));
 
     const form = h('form', {
         onsubmit: async (event) => {
             event.preventDefault();
             formError.hidden = true;
-            const types = typesInput.value.split(',').map((t) => t.trim()).filter(Boolean);
-            const result = await api('POST', '/api/endpoints', { url: urlInput.value.trim(), description: descInput.value.trim() || null, eventTypes: types });
 
+            const address = urlInput.value.trim();
+            if (!/^https?:\/\/\S+$/i.test(address)) {
+                formError.textContent = 'Please enter a full website address, starting with https://';
+                formError.hidden = false;
+                return;
+            }
+
+            // Ticked topics plus anything typed under Advanced. Nothing ticked or typed means everything.
+            const chosen = boxes.filter((box) => box.checked).map((box) => box.value);
+            const custom = typesInput.value.split(',').map((t) => t.trim()).filter(Boolean);
+            const types = chosen.concat(custom);
+            const name = nameInput.value.trim();
+
+            const result = await api('POST', '/api/endpoints', { url: address, description: name || null, eventTypes: types });
             if (!result.ok) {
                 if (result.status !== 401) {
-                    formError.textContent = problemText(result);
+                    formError.textContent = friendlyProblem(result);
                     formError.hidden = false;
                 }
                 return;
@@ -1074,55 +1124,64 @@ async function viewEndpoints(view)
 
             const created = result.data;
             form.reset();
+            boxes[0].checked = true;
             secretBox.replaceChildren(h('div', { class: 'secret', role: 'status' },
-                h('b', null, 'Signing secret for ' + created.url),
+                h('b', null, 'Security code for ' + destName(created)),
                 h('code', null, created.signingSecret),
-                h('p', { class: 'hint' }, 'Copy it now. It is shown only once, and the receiver needs it to verify the Pigeon-Signature header.'),
+                h('p', { class: 'hint' }, 'Copy this code now. It is only shown once. Give it to whoever looks after the receiving system, so it can check that messages really come from here. If you lose it, delete this destination and add it again.'),
                 h('div', { class: 'actions' },
-                    h('button', { class: 'btn small', type: 'button', onclick: (e) => copyText(created.signingSecret, e.target) }, 'Copy secret'),
+                    h('button', { class: 'btn small', type: 'button', onclick: (e) => copyText(created.signingSecret, e.target) }, 'Copy code'),
                     h('button', { class: 'btn ghost small', type: 'button', onclick: () => secretBox.replaceChildren() }, 'I have saved it')
                 )
             ));
+            toast('Destination added.');
             refresh();
         }
     },
         h('div', { class: 'formrow' },
-            h('div', null, h('label', { for: 'epUrl' }, 'Receiver URL'), urlInput),
-            h('div', null, h('label', { for: 'epDesc' }, 'Description (optional)'), descInput)
+            h('div', null, h('label', { for: 'epDesc' }, 'Name'), nameInput,
+                h('p', { class: 'hint', style: 'margin-top:4px' }, 'Anything that helps you recognise it')),
+            h('div', null, h('label', { for: 'epUrl' }, 'Website address to send messages to'), urlInput,
+                h('p', { class: 'hint', style: 'margin-top:4px' }, 'Ask whoever looks after the receiving system. It starts with https://'))
         ),
-        h('div', null, h('label', { for: 'epTypes' }, 'Event types, comma separated'), typesInput,
-            h('p', { class: 'hint', style: 'margin-top:4px' }, 'Use * for everything, an exact type like order.created, or a prefix like order.*')),
+        h('fieldset', { class: 'topics' }, h('legend', null, 'What should it receive?'), topicRows),
+        h('details', { class: 'tech' },
+            h('summary', null, 'Advanced: custom message types'),
+            h('div', { style: 'margin-top:10px' },
+                h('label', { for: 'epTypes' }, 'Message types, comma separated'), typesInput,
+                h('p', { class: 'hint', style: 'margin-top:4px' }, 'For developers. Use an exact type like order.created, or a prefix like order.*'))
+        ),
         formError,
-        h('div', null, h('button', { class: 'btn', type: 'submit' }, 'Add endpoint'))
+        h('div', null, h('button', { class: 'btn', type: 'submit' }, 'Add destination'))
     );
 
     view.append(
-        pageHead('Endpoints', 'Where your events get delivered.'),
+        pageHead('Destinations', 'The systems your messages are sent to.'),
         secretBox,
-        h('section', { class: 'card', 'aria-label': 'Add an endpoint' }, h('div', { class: 'cardhead' }, h('h2', null, 'Add an endpoint')), form),
-        h('section', { class: 'card flush', 'aria-label': 'Registered endpoints' }, h('div', { class: 'cardhead' }, h('h2', null, 'Registered endpoints')), listBox)
+        h('section', { class: 'card', 'aria-label': 'Add a destination' }, h('div', { class: 'cardhead' }, h('h2', null, 'Add a destination')), form),
+        h('section', { class: 'card flush', 'aria-label': 'Your destinations' }, h('div', { class: 'cardhead' }, h('h2', null, 'Your destinations')), listBox)
     );
 
     async function refresh()
     {
-        const result = await api('GET', '/api/endpoints');
+        const result = await loadDestinations();
         if (token !== routeToken || !result.ok) {
             return;
         }
         if (result.data.length === 0) {
-            listBox.replaceChildren(h('p', { class: 'empty' }, 'No endpoints yet.'));
+            listBox.replaceChildren(h('p', { class: 'empty' }, 'No destinations yet. Add one above.'));
             return;
         }
 
         listBox.replaceChildren(h('div', { class: 'tablewrap' }, h('table', null,
-            h('thead', null, h('tr', null, h('th', null, 'URL'), h('th', null, 'Events'), h('th', null, 'State'), h('th', null, ''))),
+            h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Receives'), h('th', null, 'Status'), h('th', null, ''))),
             h('tbody', null, result.data.map((e) => h('tr', null,
-                h('td', null, h('div', { style: 'font-weight:600;overflow-wrap:anywhere' }, e.url), e.description ? h('div', { class: 'muted' }, e.description) : null),
-                h('td', null, h('div', { class: 'types' }, e.eventTypes.map((t) => h('span', { class: 'type' }, t)))),
-                h('td', null, h('span', { class: 'pill ' + (e.active ? 'on' : 'off') }, e.active ? 'Active' : 'Paused')),
+                h('td', null, h('div', { style: 'font-weight:600;overflow-wrap:anywhere' }, destName(e)), h('div', { class: 'muted', style: 'overflow-wrap:anywhere' }, e.url)),
+                h('td', null, h('div', { class: 'types' }, e.eventTypes.map((t) => h('span', { class: 'type' }, friendlyType(t))))),
+                h('td', null, h('span', { class: 'pill ' + (e.active ? 'on' : 'off') }, e.active ? 'On' : 'Paused')),
                 h('td', { class: 'right' },
-                    h('a', { class: 'btn ghost small', href: '#/deliveries?endpointId=' + e.id, style: 'margin-right:6px' }, 'Deliveries'),
-                    h('button', { class: 'btn ghost small', type: 'button', style: 'margin-right:6px', onclick: () => toggle(e) }, e.active ? 'Pause' : 'Resume'),
+                    h('a', { class: 'btn ghost small', href: '#/deliveries?endpointId=' + e.id, style: 'margin-right:6px' }, 'Activity'),
+                    h('button', { class: 'btn ghost small', type: 'button', style: 'margin-right:6px', onclick: () => toggle(e) }, e.active ? 'Pause' : 'Turn on'),
                     h('button', { class: 'btn danger small', type: 'button', onclick: () => remove(e) }, 'Delete')
                 )
             )))
@@ -1133,7 +1192,7 @@ async function viewEndpoints(view)
     {
         const result = await api('PATCH', '/api/endpoints/' + endpoint.id, { active: !endpoint.active });
         if (result.ok) {
-            toast(endpoint.active ? 'Paused. New events will skip this endpoint.' : 'Resumed.');
+            toast(endpoint.active ? 'Paused. It will not receive new messages until you turn it back on.' : 'Turned back on.');
             refresh();
         } else if (result.status !== 401) {
             toast(problemText(result), true);
@@ -1142,12 +1201,12 @@ async function viewEndpoints(view)
 
     async function remove(endpoint)
     {
-        if (!window.confirm('Delete ' + endpoint.url + '? Its delivery history is deleted too. This cannot be undone.')) {
+        if (!window.confirm('Delete "' + destName(endpoint) + '"? Its history is deleted too. This cannot be undone.')) {
             return;
         }
         const result = await api('DELETE', '/api/endpoints/' + endpoint.id);
         if (result.ok) {
-            toast('Endpoint deleted.');
+            toast('Destination deleted.');
             refresh();
         } else if (result.status !== 401) {
             toast(problemText(result), true);
