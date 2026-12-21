@@ -184,6 +184,10 @@ input[type=text], input[type=password], select, textarea {
 }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; min-height: 120px; resize: vertical; }
 .hint { font-size: 13px; color: var(--muted); }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line, #e6dfd4); }
+.demo-banner { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; background: #fff4cf; color: #5a4300; border-bottom: 1px solid #ecd78a; font-size: 14px; }
+.demo-banner button { margin-left: auto; }
 .formrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .filters > div { min-width: 180px; }
@@ -250,11 +254,18 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
             <p class="error" id="loginError" role="alert" hidden></p>
             <button class="btn" type="submit" id="loginBtn">Sign in</button>
         </form>
+        <div class="divider">or</div>
+        <button class="btn ghost" type="button" id="demoBtn">Try the demo with sample data</button>
+        <p class="hint">The demo runs entirely in your browser. Nothing is sent to the server, so click anything you like.</p>
         <p class="hint">No key? The <a href="/">demo page</a> has a simulated mode and the API docs.</p>
     </div>
 </div>
 
 <!-- App -->
+<div class="demo-banner" id="demoBanner" hidden>
+    <span><b>Demo mode.</b> This is sample data held in your browser. Replays, new endpoints and events are all pretend.</span>
+    <button class="btn ghost" type="button" id="demoExit">Exit demo</button>
+</div>
 <div class="layout" id="appView" hidden>
     <aside class="side">
         <a class="brand" href="/" aria-label="Pigeon Post home">
@@ -396,7 +407,7 @@ async function copyText(text, button)
 
 /* ---------- Session and API client ---------- */
 
-const session = { key: '' };
+const session = { key: '', demo: false };
 
 // sessionStorage lasts only for this tab. It can throw in private modes, so every use is guarded.
 function loadKey()
@@ -413,6 +424,12 @@ function saveKey(key)
 /** Calls the API with the stored key. A 401 signs the user out. */
 async function api(method, path, body, headers)
 {
+    // In demo mode the in-browser stand-in answers instead of the server
+    if (session.demo) {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        return demoHandle(method, path, body, headers);
+    }
+
     const options = { method: method, headers: Object.assign({ 'X-API-Key': session.key }, headers || {}) };
     if (body !== undefined) {
         options.headers['Content-Type'] = 'application/json';
@@ -460,6 +477,8 @@ function showLogin(message)
 function signOut(message)
 {
     session.key = '';
+    session.demo = false;
+    $('demoBanner').hidden = true;
     saveKey('');
     stopPolling();
     showLogin(message);
@@ -489,6 +508,20 @@ $('loginForm').addEventListener('submit', async (event) => {
     }
 });
 
+/** Starts demo mode: fresh sample data, no key, no network calls to the API. */
+function startDemo()
+{
+    session.demo = true;
+    session.key = '';
+    demo.data = demoSeed();
+    $('demoBanner').hidden = false;
+    $('keyInput').value = '';
+    location.hash = '#/overview';
+    showApp();
+}
+$('demoBtn').addEventListener('click', startDemo);
+$('demoExit').addEventListener('click', () => signOut(''));
+
 function showApp()
 {
     $('loginView').hidden = true;
@@ -505,6 +538,12 @@ function showApp()
 
 async function checkHealth()
 {
+    if (session.demo) {
+        $('healthDot').className = 'dot up';
+        $('healthText').textContent = 'Demo workers';
+        $('healthSub').textContent = 'Simulated';
+        return;
+    }
     try {
         const response = await fetch('/actuator/health', { cache: 'no-store' });
         const body = await response.json();
@@ -518,7 +557,7 @@ async function checkHealth()
         $('healthSub').textContent = '';
     }
 }
-setInterval(() => { if (session.key) { checkHealth(); } }, 30000);
+setInterval(() => { if (session.key || session.demo) { checkHealth(); } }, 30000);
 
 function setDeadBadge(count)
 {
@@ -545,7 +584,7 @@ function stopPolling()
 function startPolling(refresh, ms)
 {
     stopPolling();
-    pollTimer = setInterval(() => { if (!document.hidden && session.key) { refresh(); } }, ms);
+    pollTimer = setInterval(() => { if (!document.hidden && (session.key || session.demo)) { refresh(); } }, ms);
 }
 
 function parseHash()
@@ -595,7 +634,7 @@ const VIEWS = [
 
 function route()
 {
-    if (!session.key) {
+    if (!session.key && !session.demo) {
         return;
     }
     stopPolling();
@@ -1144,9 +1183,12 @@ function demoSeed()
             // Waits that roughly double each time, like the real backoff
             const waits = [0, 20, 45, 90, 180, 360, 720, 1440];
             const made = outcome === 'dead' ? 8 : 3;
+            // Squash the waits if needed so that every past attempt lands before now
+            const total = waits.slice(0, made).reduce((sum, w) => sum + w * 1000 + 1200, 0);
+            const squash = Math.min(1, Math.max(0.05, (now - created - 3000) / total));
             let when = created;
             for (let n = 1; n <= made; n += 1) {
-                when += waits[n - 1] * 1000 + 1200;
+                when += (waits[n - 1] * 1000 + 1200) * squash;
                 const timedOut = n === 3 || n === 6;
                 delivery.attempts.push({
                     attemptNumber: n, statusCode: timedOut ? null : 500, error: timedOut ? 'Request timed out after 10s' : null,
