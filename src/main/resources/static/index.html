@@ -148,6 +148,12 @@ p { margin: 0 0 12px; }
 .flow span { color: var(--muted); }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; }
+.pick { display: flex; flex-direction: column; gap: 4px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; color: var(--ink); text-decoration: none; }
+.pick:hover { border-color: var(--accent); }
+.pick b { font-size: 16px; }
+.pick span { color: var(--muted); font-size: 14px; }
+.pick em { margin-top: auto; padding-top: 8px; font-style: normal; font-weight: 600; font-size: 14px; color: var(--accent-dark); }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); font-weight: 600; font-size: 13px; white-space: nowrap; }
@@ -318,9 +324,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     </div>
     <div class="row">
         <a class="btn" href="#demo">Try the demo</a>
-        <a class="btn ghost" href="#api">Read the API docs</a>
-        <a class="btn ghost" href="/dashboard.html">Open the dashboard</a>
         <a class="btn ghost" href="https://github.com/taylare/Pigeon-Post">Source on GitHub</a>
+    </div>
+</section>
+
+<section id="start">
+    <h2>Start here</h2>
+    <p>Pick what you want to do. Each card goes straight to the right part of this page.</p>
+    <div class="picks">
+        <a class="pick" href="#demo"><b>Watch it work</b><span>A guided run in your browser. No setup and no key.</span><em>Open the demo</em></a>
+        <a class="pick" href="/dashboard.html"><b>Click around the dashboard</b><span>The real interface, filled with sample data. Press "Try the demo" on its sign-in page.</span><em>Open the dashboard</em></a>
+        <a class="pick" href="#quickstart"><b>Send events from my app</b><span>Three curl commands: register a receiver, publish an event, check the result.</span><em>Quick start</em></a>
+        <a class="pick" href="#receiving"><b>Receive webhooks</b><span>What a delivery looks like and how to verify its signature.</span><em>Receiving webhooks</em></a>
     </div>
 </section>
 
