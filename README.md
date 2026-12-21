@@ -41,6 +41,13 @@ mvn spring-boot:run
 `PIGEONPOST_ALLOW_PRIVATE_TARGETS=true` lets you register `http://localhost:...` receivers while developing.
 Leave it `false` in production.
 
+## Demo and docs page
+
+Open the app's root URL (for example `http://localhost:8080/`) for a public page with an interactive demo and the
+API reference. It is a single static file in `src/main/resources/static`. The demo runs in a simulated mode with no
+key needed, or in a live mode that calls the real API with a key you paste in (kept in the tab's memory only).
+Only `GET /`, `/index.html` and `/favicon.svg` are public. Everything under `/api` still needs the key.
+
 ## Try it
 
 All `/api` calls need the `X-API-Key` header.
@@ -211,6 +218,18 @@ It starts PostgreSQL with Testcontainers, so Docker must be running. To use an e
 ```bash
 TEST_DB_URL=jdbc:postgresql://localhost:5432/webhooks TEST_DB_USER=postgres mvn test
 ```
+
+## Deploying to a small server
+
+The `deploy/` folder has what you need to run it without Docker on a small Ubuntu server (tested on 1 GB of RAM):
+
+- `pigeon-post.service` is a systemd unit that runs the jar as its own user with a memory cap.
+- `pigeon-post.env.example` lists the environment variables, including low-memory JVM settings.
+- `apache-pigeon-post.conf` is an Apache reverse proxy; add HTTPS with `certbot --apache`.
+
+In short: install `openjdk-21-jre-headless` and `postgresql`, create the database and user, copy the env example to
+`/etc/pigeon-post.env` (mode 600) with real secrets, build with `mvn -DskipTests package`, copy the jar to
+`/opt/pigeon-post/app.jar`, then `systemctl enable --now pigeon-post`. Keep some swap on small servers.
 
 ## Known limits and next steps
 
