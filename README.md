@@ -54,10 +54,15 @@ Only `GET /`, `/index.html` and `/favicon.svg` are public. Everything under `/ap
 `/dashboard.html` is a real admin interface for the API, served by the same app. Sign in with the API key (kept in
 `sessionStorage`, so it is gone when the tab closes) and you get:
 
-- an overview with delivery counts, recent deliveries and your endpoints, refreshing every 5 seconds;
-- the delivery log with status and endpoint filters, dead letters, a per-delivery attempt log and one-click replay;
-- endpoint management: add, pause, resume and delete, with the signing secret shown once;
-- a form to publish test events.
+- an overview with message counts, recent activity and your destinations, refreshing every 5 seconds;
+- an activity log with status and destination filters, a Failed list, a per-message history of tries and one-click
+  Try again (replay);
+- destination management: add with simple checkboxes, pause, turn on and delete, with the security code (signing
+  secret) shown once;
+- a form to send test messages, with raw JSON and idempotency keys tucked under Advanced.
+
+The wording is deliberately non-technical: destinations instead of endpoints, failed instead of dead letters, and
+results such as "The receiving system had an error" instead of bare HTTP codes (the code is still shown beside them).
 
 By default `/dashboard.html` opens straight into a demo: a small stand-in backend inside the browser (sample
 destinations, a failing receiver, failed messages you can retry), so visitors can click everything without a key and

@@ -167,7 +167,7 @@ td.right { text-align: right; white-space: nowrap; }
 .ep .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ep .url { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; }
 .types { display: flex; flex-wrap: wrap; gap: 6px; }
-.type { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; padding: 2px 8px; border-radius: 8px; background: #FFFFFF; border: 1px solid var(--line); }
+.type { font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 8px; background: #FFFFFF; border: 1px solid var(--line); }
 
 form { display: grid; gap: 14px; }
 label { font-size: 13px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 4px; }
@@ -898,7 +898,7 @@ function endpointCard(endpoint, onChange)
             h('span', { class: 'url' }, destName(endpoint)),
             h('span', { class: 'pill ' + (endpoint.active ? 'on' : 'off') }, endpoint.active ? 'On' : 'Paused')
         ),
-        h('span', { class: 'muted', style: 'overflow-wrap:anywhere' }, endpoint.url),
+        h('span', { class: 'muted', style: 'font-size:13px;overflow-wrap:anywhere' }, endpoint.url),
         h('div', { class: 'types' }, endpoint.eventTypes.map((t) => h('span', { class: 'type' }, friendlyType(t))))
     );
 }
@@ -1216,14 +1216,27 @@ async function viewEndpoints(view)
     await refresh();
 }
 
-/* ---------- Send a test event ---------- */
+/* ---------- Send a test message ---------- */
+
+// The kinds of message the form offers. Each value is the message type the API expects.
+const TEST_MESSAGES = [
+    { value: 'order.created', label: 'A new order came in' },
+    { value: 'order.shipped', label: 'An order was shipped' },
+    { value: 'invoice.paid', label: 'An invoice was paid' },
+    { value: 'customer.created', label: 'A new customer signed up' }
+];
 
 function viewEvents(view)
 {
-    const typeInput = h('input', { type: 'text', id: 'evType', value: 'order.created', spellcheck: 'false', required: true });
-    const dataInput = h('textarea', { id: 'evData', spellcheck: 'false' });
-    dataInput.value = '{\n  "orderId": 42,\n  "total": "19.99"\n}';
-    const keyInput = h('input', { type: 'text', id: 'evKey', placeholder: 'Optional, for example order-42-created', spellcheck: 'false' });
+    const whatInput = h('select', { id: 'evWhat' }, TEST_MESSAGES.map((m) => h('option', { value: m.value }, m.label)));
+    const refInput = h('input', { type: 'text', id: 'evRef', placeholder: 'For example: order number 1042' });
+    const noteInput = h('input', { type: 'text', id: 'evNote', placeholder: 'Anything you want to include' });
+
+    // Developer options, hidden unless opened
+    const typeInput = h('input', { type: 'text', id: 'evType', placeholder: 'order.created', spellcheck: 'false' });
+    const dataInput = h('textarea', { id: 'evData', spellcheck: 'false', placeholder: '{ "orderId": 42 }' });
+    const keyInput = h('input', { type: 'text', id: 'evKey', placeholder: 'order-42-created', spellcheck: 'false' });
+
     const error = h('p', { class: 'error', role: 'alert', hidden: true });
     const output = h('div');
 
@@ -1232,17 +1245,23 @@ function viewEvents(view)
             event.preventDefault();
             error.hidden = true;
 
-            let data;
-            try {
-                data = JSON.parse(dataInput.value);
-            } catch (parseError) {
-                error.textContent = 'The data is not valid JSON: ' + parseError.message;
-                error.hidden = false;
-                return;
+            // Plain fields become the message details. Advanced JSON, if given, replaces them.
+            let data = {};
+            if (refInput.value.trim()) { data.reference = refInput.value.trim(); }
+            if (noteInput.value.trim()) { data.note = noteInput.value.trim(); }
+            if (dataInput.value.trim()) {
+                try {
+                    data = JSON.parse(dataInput.value);
+                } catch (parseError) {
+                    error.textContent = 'The advanced data is not valid JSON: ' + parseError.message;
+                    error.hidden = false;
+                    return;
+                }
             }
 
+            const type = typeInput.value.trim() || whatInput.value;
             const headers = keyInput.value.trim() ? { 'Idempotency-Key': keyInput.value.trim() } : {};
-            const result = await api('POST', '/api/events', { type: typeInput.value.trim(), data: data }, headers);
+            const result = await api('POST', '/api/events', { type: type, data: data }, headers);
 
             if (!result.ok) {
                 if (result.status !== 401) {
@@ -1253,28 +1272,43 @@ function viewEvents(view)
             }
 
             const e = result.data;
+            const count = e.deliveriesCreated;
+            const sentence = e.duplicate
+                ? 'This exact message was already sent earlier, so it was not sent again.'
+                : count === 0
+                    ? 'No destination is switched on for this kind of message, so nothing was sent. You can add one under Destinations.'
+                    : 'It is on its way to ' + count + (count === 1 ? ' destination.' : ' destinations.');
+
             output.replaceChildren(h('section', { class: 'card', 'aria-live': 'polite' },
-                h('div', { class: 'cardhead' }, h('h2', null, e.duplicate ? 'Already published (same Idempotency-Key)' : 'Event published')),
-                h('p', null, e.deliveriesCreated + (e.deliveriesCreated === 1 ? ' delivery was' : ' deliveries were') + ' queued. ',
-                    e.deliveriesCreated === 0 ? 'No active endpoint matches this event type.' : h('a', { href: '#/deliveries' }, 'Watch them in the delivery log.')),
-                h('pre', { style: 'margin-top:12px' }, JSON.stringify(e, null, 2))
+                h('div', { class: 'cardhead' }, h('h2', null, e.duplicate ? 'Already sent' : 'Message sent')),
+                h('p', null, sentence, ' ', count > 0 ? h('a', { href: '#/deliveries' }, 'See what happened') : h('a', { href: '#/endpoints' }, 'Go to Destinations')),
+                h('details', { class: 'tech' }, h('summary', null, 'Technical details'), h('pre', { style: 'margin-top:10px' }, JSON.stringify(e, null, 2)))
             ));
         }
     },
         h('div', { class: 'formrow' },
-            h('div', null, h('label', { for: 'evType' }, 'Event type'), typeInput,
-                h('p', { class: 'hint', style: 'margin-top:4px' }, 'Lowercase words separated by dots')),
-            h('div', null, h('label', { for: 'evKey' }, 'Idempotency-Key'), keyInput,
-                h('p', { class: 'hint', style: 'margin-top:4px' }, 'Send the same key twice and the second is ignored'))
+            h('div', null, h('label', { for: 'evWhat' }, 'What happened?'), whatInput),
+            h('div', null, h('label', { for: 'evRef' }, 'Reference (optional)'), refInput)
         ),
-        h('div', null, h('label', { for: 'evData' }, 'Data (any JSON)'), dataInput),
+        h('div', null, h('label', { for: 'evNote' }, 'Note (optional)'), noteInput),
+        h('details', { class: 'tech' },
+            h('summary', null, 'Advanced: custom type, raw data and duplicate protection'),
+            h('div', { style: 'display:grid;gap:12px;margin-top:10px' },
+                h('div', null, h('label', { for: 'evType' }, 'Custom message type'), typeInput,
+                    h('p', { class: 'hint', style: 'margin-top:4px' }, 'Overrides the choice above. Lowercase words separated by dots.')),
+                h('div', null, h('label', { for: 'evData' }, 'Raw data (JSON)'), dataInput,
+                    h('p', { class: 'hint', style: 'margin-top:4px' }, 'Replaces the reference and note.')),
+                h('div', null, h('label', { for: 'evKey' }, 'Idempotency key'), keyInput,
+                    h('p', { class: 'hint', style: 'margin-top:4px' }, 'Send the same key twice and the second message is ignored.'))
+            )
+        ),
         error,
-        h('div', null, h('button', { class: 'btn', type: 'submit' }, 'Publish event'))
+        h('div', null, h('button', { class: 'btn', type: 'submit' }, 'Send message'))
     );
 
     view.append(
-        pageHead('Send event', 'Publish a test event to every endpoint that subscribes to its type.'),
-        h('section', { class: 'card', 'aria-label': 'Publish an event' }, form),
+        pageHead('Send a test message', 'Pretend something just happened and see where the message goes.'),
+        h('section', { class: 'card', 'aria-label': 'Send a test message' }, form),
         output
     );
 }
