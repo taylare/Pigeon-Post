@@ -59,6 +59,10 @@ Only `GET /`, `/index.html` and `/favicon.svg` are public. Everything under `/ap
 - endpoint management: add, pause, resume and delete, with the signing secret shown once;
 - a form to publish test events.
 
+No key? Press **Try the demo with sample data** on the sign-in page. The dashboard then runs against a small stand-in
+backend inside the browser (sample endpoints, a failing receiver, dead letters you can replay), so visitors can click
+everything without touching the real server. No request is sent to `/api` in demo mode.
+
 The page is a static file, so it is public, but it holds no data. Every call it makes goes through the same API key
 check as any other client.
 
