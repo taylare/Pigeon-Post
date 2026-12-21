@@ -88,6 +88,7 @@ curl -s -X POST $BASE/api/deliveries/<id>/retry -H "X-API-Key: $KEY"
 | GET | `/api/deliveries/{id}` | Fetch one delivery |
 | GET | `/api/deliveries/{id}/attempts` | The delivery log |
 | POST | `/api/deliveries/{id}/retry` | Replay a `DEAD` delivery (`409` otherwise) |
+| GET | `/api/stats` | Counts for the dashboard: deliveries by status, receivers, events in the last 24 hours |
 | GET | `/actuator/health` | Health probe (no key needed) |
 
 Subscriptions are patterns: `*` (everything), `order.created` (exact) or `order.*` (prefix).

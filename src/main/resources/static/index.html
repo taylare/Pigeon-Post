@@ -1090,6 +1090,8 @@ const SAMPLE_DELIVERY = {
     id: '9a7e5c3b-1f2d-4e6a-b8c0-7d1e2f3a4b5c',
     eventId: '5b1f0c9e-1c3a-4a53-9d5e-5f1d6a0b7c11',
     endpointId: SAMPLE_ENDPOINT.id,
+    eventType: 'order.created',
+    endpointUrl: SAMPLE_ENDPOINT.url,
     status: 'SUCCEEDED',
     attemptCount: 1,
     nextAttemptAt: null,
@@ -1170,6 +1172,12 @@ const REFERENCE = [
         text: 'Puts a DEAD delivery back in the queue for another full round of attempts.',
         status: '200 OK', response: Object.assign({}, SAMPLE_DELIVERY, { status: 'PENDING', attemptCount: 0 }),
         errors: '404 if the ID is unknown. 409 if the delivery is not DEAD.'
+    },
+    {
+        verb: 'GET', path: '/api/stats', summary: 'Overview counts',
+        text: 'Headline numbers used by the dashboard: deliveries by status, receivers, and events published in the last 24 hours.',
+        status: '200 OK',
+        response: { pending: 2, succeeded: 118, dead: 1, activeEndpoints: 3, totalEndpoints: 4, eventsLast24h: 57 }
     },
     {
         verb: 'GET', path: '/actuator/health', summary: 'Health check (public)',
