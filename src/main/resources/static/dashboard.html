@@ -257,17 +257,14 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
             <p class="error" id="loginError" role="alert" hidden></p>
             <button class="btn" type="submit" id="loginBtn">Sign in</button>
         </form>
-        <div class="divider">or</div>
-        <button class="btn ghost" type="button" id="demoBtn">Try the demo with sample data</button>
-        <p class="hint">The demo runs entirely in your browser. Nothing is sent anywhere, so click anything you like.</p>
-        <p class="hint">Not sure what this is? The <a href="/">home page</a> explains it, with a guided demo.</p>
+        <p class="hint">Just looking around? <a href="/dashboard.html">Back to the demo</a>, which needs no key.</p>
     </div>
 </div>
 
 <!-- App -->
 <div class="demo-banner" id="demoBanner" hidden>
     <span><b>Demo mode.</b> This is sample data held in your browser. Anything you add, retry or send here is pretend.</span>
-    <button class="btn ghost" type="button" id="demoExit">Exit demo</button>
+    <a class="btn ghost" href="/" id="demoExit">Back to home</a>
 </div>
 <div class="layout" id="appView" hidden>
     <aside class="side">
@@ -578,6 +575,7 @@ function signOut(message)
     session.key = '';
     session.demo = false;
     $('demoBanner').hidden = true;
+    $('signOut').hidden = false;
     saveKey('');
     stopPolling();
     showLogin(message);
@@ -614,18 +612,16 @@ function startDemo()
     session.key = '';
     demo.data = demoSeed();
     $('demoBanner').hidden = false;
+    $('signOut').hidden = true;
     $('keyInput').value = '';
-    location.hash = '#/overview';
     showApp();
 }
-$('demoBtn').addEventListener('click', startDemo);
-$('demoExit').addEventListener('click', () => signOut(''));
 
 function showApp()
 {
     $('loginView').hidden = true;
     $('appView').hidden = false;
-    if (!location.hash || location.hash === '#') {
+    if (!location.hash || location.hash === '#' || location.hash === '#/admin') {
         location.hash = '#/overview';
     } else {
         route();
@@ -1548,14 +1544,18 @@ function demoHandle(method, path, body, headers)
 
 /* ---------- Start ---------- */
 
+// Visitors land straight in the demo. The real dashboard is for the owner: it needs the key and is
+// only reached at /dashboard.html#/admin, which no page links to.
 session.key = loadKey();
 if (session.key) {
-    // Confirm the stored key still works before showing the app
+    // Confirm the stored key still works before showing the real dashboard
     fetch('/api/stats', { headers: { 'X-API-Key': session.key } })
         .then((response) => { if (response.ok) { showApp(); } else { signOut(''); } })
         .catch(() => signOut('Cannot reach the server.'));
-} else {
+} else if (location.hash === '#/admin') {
     showLogin('');
+} else {
+    startDemo();
 }
 </script>
 </body>

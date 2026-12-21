@@ -344,7 +344,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
     <p>Pick what you want to do. Each card goes straight to the right part of this page.</p>
     <div class="picks">
         <a class="pick" href="#demo"><b>Watch it work</b><span>A guided run in your browser. No setup and no key.</span><em>Open the demo</em></a>
-        <a class="pick" href="/dashboard.html"><b>Click around the dashboard</b><span>The real interface, filled with sample data. Press "Try the demo" on its sign-in page.</span><em>Open the dashboard</em></a>
+        <a class="pick" href="/dashboard.html"><b>Click around the dashboard</b><span>The real interface, filled with sample data. It opens straight in, with no key.</span><em>Open the dashboard</em></a>
         <a class="pick" href="#quickstart"><b>Send events from my app</b><span>Three curl commands: register a receiver, publish an event, check the result.</span><em>Quick start</em></a>
         <a class="pick" href="#receiving"><b>Receive webhooks</b><span>What a delivery looks like and how to verify its signature.</span><em>Receiving webhooks</em></a>
     </div>
@@ -374,7 +374,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 
 <section id="demo">
     <h2>Try it</h2>
-    <p>Run the whole flow: register a receiver, publish an event, and watch it get delivered. Simulated mode runs entirely in your browser. Live mode talks to this server's real API and needs an API key. For the full interface, open the <a href="/dashboard.html">dashboard</a>.</p>
+    <p>Run the whole flow: register a receiver, publish an event, and watch it get delivered. Simulated mode runs entirely in your browser. Live mode talks to this server's real API and needs an API key. For a point-and-click version, open the <a href="/dashboard.html">dashboard demo</a>.</p>
 
     <div class="console card">
         <div class="modebar">
@@ -387,7 +387,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
                     <label for="apiKey">API key (kept in this tab's memory only)</label>
                     <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="Paste your X-API-Key">
                 </div>
-                <a href="/dashboard.html">Open the dashboard instead</a>
+                <a href="/dashboard.html">Open the dashboard demo</a>
             </div>
         </div>
         <p class="note" id="modeNote">Simulated mode: no network calls are made. The responses use the same shapes as the real API, and time is sped up so retries are quick to watch.</p>
@@ -472,7 +472,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 
 <section id="api">
     <h2>API reference</h2>
-    <p>All endpoints live under <code>/api</code> and return JSON. Send your key in the <code>X-API-Key</code> header on every request. Only <code>GET /actuator/health</code> is public. Prefer a point-and-click version? The <a href="/dashboard.html">dashboard</a> uses these same endpoints.</p>
+    <p>All endpoints live under <code>/api</code> and return JSON. Send your key in the <code>X-API-Key</code> header on every request. Only <code>GET /actuator/health</code> is public. Prefer a point-and-click version? Try the <a href="/dashboard.html">dashboard demo</a>.</p>
     <div class="card">
         <div class="tablewrap">
         <table>
