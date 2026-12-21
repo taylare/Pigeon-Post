@@ -232,6 +232,9 @@ pre {
 .step.glow { outline-color: var(--accent); }
 
 /* API reference */
+.refgroup { margin: 22px 0 10px; }
+.refgroup b { display: block; font-size: 17px; }
+.refgroup span { color: var(--muted); font-size: 14px; }
 details.ep { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; margin-bottom: 10px; }
 details.ep summary { cursor: pointer; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; list-style: none; }
 details.ep summary::-webkit-details-marker { display: none; }
@@ -1268,11 +1271,33 @@ function paragraph(text)
     return p;
 }
 
+// The reference is shown in groups, in this order. Each item joins the first group whose prefix its path starts with.
+const REFERENCE_GROUPS = [
+    { prefix: '/api/endpoints', title: 'Receivers', blurb: 'The URLs that get your events. Create one, pause it, or delete it.' },
+    { prefix: '/api/events', title: 'Events', blurb: 'Publish something that happened in your app. Pigeon Post fans it out to every matching receiver.' },
+    { prefix: '/api/deliveries', title: 'Deliveries', blurb: 'One delivery is one event going to one receiver. Read the log, see each attempt, replay a dead one.' },
+    { prefix: '/', title: 'Status', blurb: 'Counts for dashboards and a health check for monitors.' }
+];
+
 function renderReference()
 {
     const host = $('reference');
+    let currentGroup = null;
 
     REFERENCE.forEach((item) => {
+        const group = REFERENCE_GROUPS.find((g) => item.path.startsWith(g.prefix));
+        if (group !== currentGroup) {
+            currentGroup = group;
+            const label = document.createElement('div');
+            label.className = 'refgroup';
+            const title = document.createElement('b');
+            title.textContent = group.title;
+            const blurb = document.createElement('span');
+            blurb.textContent = group.blurb;
+            label.append(title, blurb);
+            host.append(label);
+        }
+
         const details = document.createElement('details');
         details.className = 'ep';
 
