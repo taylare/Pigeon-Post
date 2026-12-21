@@ -71,6 +71,7 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
     font-weight: 600;
     font-size: 15px;
 }
+.navlabel { margin: 12px 0 0; padding: 0 12px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .side nav a:hover, .side nav a.on { background: #FFFFFF; color: var(--accent-dark); }
 .status {
     margin-top: auto;
@@ -148,7 +149,7 @@ p { margin: 0 0 12px; }
 .flow span { color: var(--muted); }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
-.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 16px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 16px; }
 .pick { display: flex; flex-direction: column; gap: 4px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; color: var(--ink); text-decoration: none; }
 .pick:hover { border-color: var(--accent); }
 .pick b { font-size: 16px; }
@@ -271,6 +272,7 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
 @media (max-width: 860px) {
     .side { position: static; height: auto; max-width: none; flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); }
     .side nav { flex-direction: row; flex-wrap: wrap; }
+    .navlabel { display: none; }
     .status { margin-top: 0; }
     main { padding: 28px 18px 60px; }
 }
@@ -299,13 +301,18 @@ footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line)
         <span>Pigeon<br>Post</span>
     </a>
     <nav aria-label="Sections">
+        <a href="#start">Start here</a>
+        <p class="navlabel">Learn</p>
         <a href="#how">How it works</a>
-        <a href="#demo">Try it</a>
+        <p class="navlabel">Try</p>
+        <a href="#demo">Guided demo</a>
+        <a href="/dashboard.html">Dashboard demo</a>
+        <p class="navlabel">Build</p>
         <a href="#quickstart">Quick start</a>
         <a href="#api">API reference</a>
         <a href="#receiving">Receiving webhooks</a>
+        <p class="navlabel">Project</p>
         <a href="#about">About</a>
-        <a href="/dashboard.html">Dashboard</a>
     </nav>
     <div class="status" aria-live="polite">
         <b><span class="dot" id="statusDot"></span><span id="statusText">Checking service</span></b>
