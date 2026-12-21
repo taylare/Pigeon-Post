@@ -265,6 +265,7 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
             <a href="#/overview" data-nav="overview">Overview</a>
             <a href="#/deliveries" data-nav="deliveries">Deliveries</a>
             <a href="#/deliveries?status=DEAD" data-nav="dead">Dead letters <span class="badge" id="deadBadge" hidden></span></a>
+            <a href="#/endpoints" data-nav="endpoints">Endpoints</a>
         </nav>
         <div class="sidefoot">
             <div class="status" aria-live="polite">
@@ -570,6 +571,13 @@ const VIEWS = [
         open: (view, params, match) => viewDelivery(view, match[1])
     },
     // [/deliveries]
+    // [endpoints]
+    {
+        pattern: /^\/endpoints$/,
+        nav: () => 'endpoints',
+        open: (view) => viewEndpoints(view)
+    },
+    // [/endpoints]
     {
         pattern: /^\/overview$/,
         nav: () => 'overview',
@@ -881,6 +889,119 @@ async function viewDelivery(view, id)
 
     await refresh();
     startPolling(refresh, 3000);
+}
+
+/* ---------- Endpoints ---------- */
+
+async function viewEndpoints(view)
+{
+    const token = routeToken;
+    const secretBox = h('div');
+    const listBox = h('div');
+
+    const urlInput = h('input', { type: 'text', id: 'epUrl', required: true, placeholder: 'https://example.com/hooks', spellcheck: 'false' });
+    const descInput = h('input', { type: 'text', id: 'epDesc', placeholder: 'Order service' });
+    const typesInput = h('input', { type: 'text', id: 'epTypes', placeholder: 'order.*, invoice.paid  (empty means all events)', spellcheck: 'false' });
+    const formError = h('p', { class: 'error', role: 'alert', hidden: true });
+
+    const form = h('form', {
+        onsubmit: async (event) => {
+            event.preventDefault();
+            formError.hidden = true;
+            const types = typesInput.value.split(',').map((t) => t.trim()).filter(Boolean);
+            const result = await api('POST', '/api/endpoints', { url: urlInput.value.trim(), description: descInput.value.trim() || null, eventTypes: types });
+
+            if (!result.ok) {
+                if (result.status !== 401) {
+                    formError.textContent = problemText(result);
+                    formError.hidden = false;
+                }
+                return;
+            }
+
+            const created = result.data;
+            form.reset();
+            secretBox.replaceChildren(h('div', { class: 'secret', role: 'status' },
+                h('b', null, 'Signing secret for ' + created.url),
+                h('code', null, created.signingSecret),
+                h('p', { class: 'hint' }, 'Copy it now. It is shown only once, and the receiver needs it to verify the Pigeon-Signature header.'),
+                h('div', { class: 'actions' },
+                    h('button', { class: 'btn small', type: 'button', onclick: (e) => copyText(created.signingSecret, e.target) }, 'Copy secret'),
+                    h('button', { class: 'btn ghost small', type: 'button', onclick: () => secretBox.replaceChildren() }, 'I have saved it')
+                )
+            ));
+            refresh();
+        }
+    },
+        h('div', { class: 'formrow' },
+            h('div', null, h('label', { for: 'epUrl' }, 'Receiver URL'), urlInput),
+            h('div', null, h('label', { for: 'epDesc' }, 'Description (optional)'), descInput)
+        ),
+        h('div', null, h('label', { for: 'epTypes' }, 'Event types, comma separated'), typesInput,
+            h('p', { class: 'hint', style: 'margin-top:4px' }, 'Use * for everything, an exact type like order.created, or a prefix like order.*')),
+        formError,
+        h('div', null, h('button', { class: 'btn', type: 'submit' }, 'Add endpoint'))
+    );
+
+    view.append(
+        pageHead('Endpoints', 'Where your events get delivered.'),
+        secretBox,
+        h('section', { class: 'card', 'aria-label': 'Add an endpoint' }, h('div', { class: 'cardhead' }, h('h2', null, 'Add an endpoint')), form),
+        h('section', { class: 'card flush', 'aria-label': 'Registered endpoints' }, h('div', { class: 'cardhead' }, h('h2', null, 'Registered endpoints')), listBox)
+    );
+
+    async function refresh()
+    {
+        const result = await api('GET', '/api/endpoints');
+        if (token !== routeToken || !result.ok) {
+            return;
+        }
+        if (result.data.length === 0) {
+            listBox.replaceChildren(h('p', { class: 'empty' }, 'No endpoints yet.'));
+            return;
+        }
+
+        listBox.replaceChildren(h('div', { class: 'tablewrap' }, h('table', null,
+            h('thead', null, h('tr', null, h('th', null, 'URL'), h('th', null, 'Events'), h('th', null, 'State'), h('th', null, ''))),
+            h('tbody', null, result.data.map((e) => h('tr', null,
+                h('td', null, h('div', { style: 'font-weight:600;overflow-wrap:anywhere' }, e.url), e.description ? h('div', { class: 'muted' }, e.description) : null),
+                h('td', null, h('div', { class: 'types' }, e.eventTypes.map((t) => h('span', { class: 'type' }, t)))),
+                h('td', null, h('span', { class: 'pill ' + (e.active ? 'on' : 'off') }, e.active ? 'Active' : 'Paused')),
+                h('td', { class: 'right' },
+                    h('a', { class: 'btn ghost small', href: '#/deliveries?endpointId=' + e.id, style: 'margin-right:6px' }, 'Deliveries'),
+                    h('button', { class: 'btn ghost small', type: 'button', style: 'margin-right:6px', onclick: () => toggle(e) }, e.active ? 'Pause' : 'Resume'),
+                    h('button', { class: 'btn danger small', type: 'button', onclick: () => remove(e) }, 'Delete')
+                )
+            )))
+        )));
+    }
+
+    async function toggle(endpoint)
+    {
+        const result = await api('PATCH', '/api/endpoints/' + endpoint.id, { active: !endpoint.active });
+        if (result.ok) {
+            toast(endpoint.active ? 'Paused. New events will skip this endpoint.' : 'Resumed.');
+            refresh();
+        } else if (result.status !== 401) {
+            toast(problemText(result), true);
+        }
+    }
+
+    async function remove(endpoint)
+    {
+        if (!window.confirm('Delete ' + endpoint.url + '? Its delivery history is deleted too. This cannot be undone.')) {
+            return;
+        }
+        const result = await api('DELETE', '/api/endpoints/' + endpoint.id);
+        if (result.ok) {
+            toast('Endpoint deleted.');
+            refresh();
+        } else if (result.status !== 401) {
+            toast(problemText(result), true);
+        }
+    }
+
+    await refresh();
 }
 
 /* ---------- Start ---------- */
