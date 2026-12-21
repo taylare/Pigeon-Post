@@ -184,6 +184,9 @@ input[type=text], input[type=password], select, textarea {
 }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; min-height: 120px; resize: vertical; }
 .hint { font-size: 13px; color: var(--muted); }
+.bigstatus { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 17px; }
+details.tech { margin-top: 14px; color: var(--muted); font-size: 14px; }
+details.tech summary { cursor: pointer; }
 .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line, #e6dfd4); }
 .demo-banner { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; background: #fff4cf; color: #5a4300; border-bottom: 1px solid #ecd78a; font-size: 14px; }
@@ -244,11 +247,11 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
         </a>
         <div>
             <h1 style="font-size:24px">Sign in</h1>
-            <p class="sub">Enter the API key for this server. It stays in this browser tab and is cleared when you close it.</p>
+            <p class="sub">Enter the access key you were given. It stays in this browser tab and is forgotten when you close it.</p>
         </div>
         <form id="loginForm">
             <div>
-                <label for="keyInput">API key</label>
+                <label for="keyInput">Access key</label>
                 <input type="password" id="keyInput" autocomplete="off" spellcheck="false" required>
             </div>
             <p class="error" id="loginError" role="alert" hidden></p>
@@ -256,14 +259,14 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
         </form>
         <div class="divider">or</div>
         <button class="btn ghost" type="button" id="demoBtn">Try the demo with sample data</button>
-        <p class="hint">The demo runs entirely in your browser. Nothing is sent to the server, so click anything you like.</p>
-        <p class="hint">No key? The <a href="/">demo page</a> has a simulated mode and the API docs.</p>
+        <p class="hint">The demo runs entirely in your browser. Nothing is sent anywhere, so click anything you like.</p>
+        <p class="hint">Not sure what this is? The <a href="/">home page</a> explains it, with a guided demo.</p>
     </div>
 </div>
 
 <!-- App -->
 <div class="demo-banner" id="demoBanner" hidden>
-    <span><b>Demo mode.</b> This is sample data held in your browser. Replays, new endpoints and events are all pretend.</span>
+    <span><b>Demo mode.</b> This is sample data held in your browser. Anything you add, retry or send here is pretend.</span>
     <button class="btn ghost" type="button" id="demoExit">Exit demo</button>
 </div>
 <div class="layout" id="appView" hidden>
@@ -274,10 +277,10 @@ pre { margin: 0; padding: 14px 16px; background: var(--code-bg); color: var(--co
         </a>
         <nav aria-label="Main">
             <a href="#/overview" data-nav="overview">Overview</a>
-            <a href="#/deliveries" data-nav="deliveries">Deliveries</a>
-            <a href="#/deliveries?status=DEAD" data-nav="dead">Dead letters <span class="badge" id="deadBadge" hidden></span></a>
-            <a href="#/endpoints" data-nav="endpoints">Endpoints</a>
-            <a href="#/events" data-nav="events">Send event</a>
+            <a href="#/deliveries" data-nav="deliveries">Activity</a>
+            <a href="#/deliveries?status=DEAD" data-nav="dead">Failed <span class="badge" id="deadBadge" hidden></span></a>
+            <a href="#/endpoints" data-nav="endpoints">Destinations</a>
+            <a href="#/events" data-nav="events">Send a test</a>
         </nav>
         <div class="sidefoot">
             <div class="status" aria-live="polite">
@@ -379,7 +382,103 @@ function when(iso)
 
 function pill(status)
 {
-    return h('span', { class: 'pill ' + status }, status === 'SUCCEEDED' ? 'Delivered' : status === 'DEAD' ? 'Dead' : 'Pending');
+    return h('span', { class: 'pill ' + status }, status === 'SUCCEEDED' ? 'Delivered' : status === 'DEAD' ? 'Failed' : 'In progress');
+}
+
+/* ---------- Plain-language helpers ---------- */
+
+// Friendly names for common message types. Anything else is turned into readable words automatically.
+const TYPE_NAMES = {
+    'order.created': 'New order',
+    'order.shipped': 'Order shipped',
+    'invoice.paid': 'Invoice paid',
+    'customer.created': 'New customer'
+};
+
+/** 'order.created' becomes 'New order'; 'order.*' becomes 'All order messages'; '*' becomes 'Everything'. */
+function friendlyType(type)
+{
+    if (!type) {
+        return 'Message';
+    }
+    if (type === '*') {
+        return 'Everything';
+    }
+    if (TYPE_NAMES[type]) {
+        return TYPE_NAMES[type];
+    }
+    const words = (text) => text.replace(/[._]+/g, ' ').trim();
+    if (type.endsWith('.*')) {
+        return 'All ' + words(type.slice(0, -2)) + ' messages';
+    }
+    const spoken = words(type);
+    return spoken.charAt(0).toUpperCase() + spoken.slice(1);
+}
+
+function hostOf(url)
+{
+    try { return new URL(url).host; } catch (error) { return url || 'Unknown'; }
+}
+
+// Destinations by id, so lists can show a name like "Shop orders" instead of a web address.
+const destinations = { byId: {} };
+
+function setDestinations(list)
+{
+    destinations.byId = {};
+    list.forEach((e) => { destinations.byId[e.id] = e; });
+}
+
+async function loadDestinations()
+{
+    const result = await api('GET', '/api/endpoints');
+    if (result.ok) {
+        setDestinations(result.data);
+    }
+    return result;
+}
+
+/** A destination's own name if it has one, otherwise the website it points at. */
+function destName(endpoint)
+{
+    return endpoint.description || hostOf(endpoint.url);
+}
+
+/** The name to show for the destination of a delivery. */
+function destLabel(delivery)
+{
+    const known = destinations.byId[delivery.endpointId];
+    return known ? destName(known) : hostOf(delivery.endpointUrl);
+}
+
+/** Turns a web response code or error into a sentence anyone can read. */
+function explainResult(code, error)
+{
+    if (code >= 200 && code < 300) { return 'Received successfully'; }
+    if (code === 401 || code === 403) { return 'The receiver refused access'; }
+    if (code === 404) { return 'The receiver could not find that address'; }
+    if (code === 408 || code === 504) { return 'The receiver took too long to answer'; }
+    if (code === 429) { return 'The receiver was too busy'; }
+    if (code >= 500) { return 'The receiving system had an error'; }
+    if (code >= 300 && code < 400) { return 'The address sent us somewhere else'; }
+    if (code) { return 'The receiver rejected it'; }
+    if (error && /timed out/i.test(error)) { return 'The receiver took too long to answer'; }
+    return 'Could not reach the receiver';
+}
+
+/** One plain sentence describing where a delivery stands. */
+function statusSentence(d)
+{
+    if (d.status === 'SUCCEEDED') {
+        return 'Delivered' + (d.attemptCount > 1 ? ' on try ' + d.attemptCount : '') + '.';
+    }
+    if (d.status === 'DEAD') {
+        return 'Failed after ' + d.attemptCount + ' tries. Last problem: ' + explainResult(d.lastStatusCode, d.lastError).toLowerCase() + '.';
+    }
+    if (d.attemptCount === 0) {
+        return 'Waiting to be sent for the first time.';
+    }
+    return 'Still trying. ' + d.attemptCount + ' of 8 tries used, the next one ' + when(d.nextAttemptAt) + '.';
 }
 
 let toastTimer = null;
@@ -444,7 +543,7 @@ async function api(method, path, body, headers)
     }
 
     if (response.status === 401) {
-        signOut('That key was not accepted. Please sign in again.');
+        signOut('That access key was not accepted. Please sign in again.');
         return { status: 401, ok: false, data: null };
     }
 
@@ -498,7 +597,7 @@ $('loginForm').addEventListener('submit', async (event) => {
         showLogin('Cannot reach the server.');
     } else if (result.status === 401) {
         session.key = '';
-        showLogin('That key was not accepted.');
+        showLogin('That access key was not accepted.');
     } else if (!result.ok) {
         showLogin('The server answered with HTTP ' + result.status + '.');
     } else {
@@ -540,8 +639,8 @@ async function checkHealth()
 {
     if (session.demo) {
         $('healthDot').className = 'dot up';
-        $('healthText').textContent = 'Demo workers';
-        $('healthSub').textContent = 'Simulated';
+        $('healthText').textContent = 'Demo mode';
+        $('healthSub').textContent = 'Sample data';
         return;
     }
     try {
@@ -549,11 +648,11 @@ async function checkHealth()
         const body = await response.json();
         const up = body.status === 'UP';
         $('healthDot').className = 'dot ' + (up ? 'up' : 'down');
-        $('healthText').textContent = up ? 'Workers healthy' : 'Service is down';
+        $('healthText').textContent = up ? 'Everything is running' : 'Something is wrong';
         $('healthSub').textContent = 'Checked ' + new Date().toLocaleTimeString();
     } catch (error) {
         $('healthDot').className = 'dot down';
-        $('healthText').textContent = 'Cannot reach service';
+        $('healthText').textContent = 'Cannot reach the service';
         $('healthSub').textContent = '';
     }
 }
@@ -673,18 +772,18 @@ function pageHead(title, subtitle, actions)
 function deliveryTable(items, onReplay)
 {
     if (items.length === 0) {
-        return h('p', { class: 'empty' }, 'No deliveries here yet.');
+        return h('p', { class: 'empty' }, 'Nothing here yet.');
     }
 
     const rows = items.map((d) => h('tr', null,
-        h('td', { class: 'clip' }, h('a', { href: '#/deliveries/' + d.id }, d.eventType || d.eventId.slice(0, 8))),
-        h('td', { class: 'clip muted', title: d.endpointUrl }, d.endpointUrl || d.endpointId.slice(0, 8)),
+        h('td', { class: 'clip' }, h('a', { href: '#/deliveries/' + d.id }, friendlyType(d.eventType))),
+        h('td', { class: 'clip', title: d.endpointUrl }, destLabel(d)),
         h('td', null, pill(d.status)),
         h('td', null, d.attemptCount),
-        h('td', { class: 'muted' }, d.status === 'PENDING' ? 'next ' + when(d.nextAttemptAt) : when(d.updatedAt)),
+        h('td', { class: 'muted' }, d.status === 'PENDING' ? 'next try ' + when(d.nextAttemptAt) : when(d.updatedAt)),
         h('td', { class: 'right' },
             d.status === 'DEAD'
-                ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => onReplay(d) }, 'Replay')
+                ? h('button', { class: 'btn ghost small', type: 'button', onclick: () => onReplay(d) }, 'Try again')
                 : null
         )
     ));
@@ -692,7 +791,7 @@ function deliveryTable(items, onReplay)
     return h('div', { class: 'tablewrap' },
         h('table', null,
             h('thead', null, h('tr', null,
-                h('th', null, 'Event'), h('th', null, 'Endpoint'), h('th', null, 'Status'),
+                h('th', null, 'What happened'), h('th', null, 'Sent to'), h('th', null, 'Status'),
                 h('th', null, 'Tries'), h('th', null, 'When'), h('th', null, '')
             )),
             h('tbody', null, rows)
@@ -704,7 +803,7 @@ async function replay(delivery, afterwards)
 {
     const result = await api('POST', '/api/deliveries/' + delivery.id + '/retry');
     if (result.ok) {
-        toast('Queued for another round of attempts.');
+        toast('Trying again now.');
         afterwards();
     } else if (result.status !== 401) {
         toast(problemText(result), true);
@@ -722,7 +821,7 @@ async function viewOverview(view)
     const deliveriesBox = h('div');
     const endpointsBox = h('div', { class: 'cards' });
 
-    const chips = [['', 'All'], ['PENDING', 'Pending'], ['SUCCEEDED', 'Delivered'], ['DEAD', 'Dead']].map(([value, label]) =>
+    const chips = [['', 'All'], ['PENDING', 'In progress'], ['SUCCEEDED', 'Delivered'], ['DEAD', 'Failed']].map(([value, label]) =>
         h('button', {
             class: 'chip', type: 'button', 'data-filter': value, 'aria-pressed': String(value === filter),
             onclick: () => { filter = value; chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.filter === filter))); refresh(); }
@@ -730,17 +829,22 @@ async function viewOverview(view)
     );
 
     view.append(
-        pageHead('Overview', 'How your webhooks are doing right now.', [
-            h('a', { class: 'btn ghost', href: '#/endpoints' }, 'Add endpoint'),
-            h('a', { class: 'btn', href: '#/events' }, 'Send test event')
+        pageHead('Overview', 'How your messages are doing right now.', [
+            h('a', { class: 'btn ghost', href: '#/endpoints' }, 'Add a destination'),
+            h('a', { class: 'btn', href: '#/events' }, 'Send a test message')
         ]),
+        h('details', { class: 'card' },
+            h('summary', { style: 'cursor:pointer;font-weight:600' }, 'New here? How this works'),
+            h('p', { style: 'margin-top:10px' }, 'When something happens in your business, like a new order, Pigeon Post sends a message about it to the other systems that need to know. These are your destinations.'),
+            h('p', null, 'If a destination is offline, Pigeon Post keeps trying for a while. Anything that still cannot get through is listed under Failed, and you can press Try again once the problem is fixed.')
+        ),
         tiles,
-        h('section', { class: 'card flush', 'aria-label': 'Recent deliveries' },
-            h('div', { class: 'cardhead' }, h('h2', null, 'Recent deliveries'), h('div', { class: 'chips' }, chips)),
+        h('section', { class: 'card flush', 'aria-label': 'Recent activity' },
+            h('div', { class: 'cardhead' }, h('h2', null, 'Recent activity'), h('div', { class: 'chips' }, chips)),
             deliveriesBox
         ),
-        h('section', { class: 'card', 'aria-label': 'Endpoints' },
-            h('div', { class: 'cardhead' }, h('h2', null, 'Endpoints'), h('a', { href: '#/endpoints' }, 'Manage')),
+        h('section', { class: 'card', 'aria-label': 'Destinations' },
+            h('div', { class: 'cardhead' }, h('h2', null, 'Destinations'), h('a', { href: '#/endpoints' }, 'Manage')),
             endpointsBox
         )
     );
@@ -756,19 +860,20 @@ async function viewOverview(view)
         }
 
         const s = stats.data;
+        setDestinations(endpoints.data);
         setDeadBadge(s.dead);
         tiles.replaceChildren(
-            tile('Pending', s.pending, 'waiting to be sent', 'var(--warn-bg)', 'var(--warn)', '#/deliveries?status=PENDING'),
-            tile('Delivered', s.succeeded, 'acknowledged by receivers', 'var(--good-bg)', 'var(--good)', '#/deliveries?status=SUCCEEDED'),
-            tile('Dead letters', s.dead, s.dead ? 'need a replay' : 'all clear', 'var(--bad-bg)', 'var(--bad)', '#/deliveries?status=DEAD'),
-            tile('Endpoints', s.activeEndpoints + '/' + s.totalEndpoints, 'active of total', '#E6E1FA', 'var(--accent-dark)', '#/endpoints'),
-            tile('Events today', s.eventsLast24h, 'published in 24 hours', 'var(--blue-bg)', 'var(--blue)', '#/events')
+            tile('In progress', s.pending, 'being sent or retried', 'var(--warn-bg)', 'var(--warn)', '#/deliveries?status=PENDING'),
+            tile('Delivered', s.succeeded, 'received successfully', 'var(--good-bg)', 'var(--good)', '#/deliveries?status=SUCCEEDED'),
+            tile('Failed', s.dead, s.dead ? 'need your attention' : 'all clear', 'var(--bad-bg)', 'var(--bad)', '#/deliveries?status=DEAD'),
+            tile('Destinations', s.activeEndpoints + ' of ' + s.totalEndpoints, 'switched on', '#E6E1FA', 'var(--accent-dark)', '#/endpoints'),
+            tile('Messages today', s.eventsLast24h, 'in the last 24 hours', 'var(--blue-bg)', 'var(--blue)', '#/events')
         );
 
         deliveriesBox.replaceChildren(deliveryTable(deliveries.data.items, (d) => replay(d, refresh)));
         endpointsBox.replaceChildren(...(endpoints.data.length
             ? endpoints.data.map((e) => endpointCard(e, refresh))
-            : [h('p', { class: 'muted' }, 'No endpoints yet. Add one to start receiving events.')]));
+            : [h('p', { class: 'muted' }, 'No destinations yet. Add one to start sending messages.')]));
     }
 
     await refresh();
@@ -788,11 +893,11 @@ function endpointCard(endpoint, onChange)
 {
     return h('div', { class: 'ep' },
         h('div', { class: 'top' },
-            h('span', { class: 'url' }, endpoint.url),
-            h('span', { class: 'pill ' + (endpoint.active ? 'on' : 'off') }, endpoint.active ? 'Active' : 'Paused')
+            h('span', { class: 'url' }, destName(endpoint)),
+            h('span', { class: 'pill ' + (endpoint.active ? 'on' : 'off') }, endpoint.active ? 'On' : 'Paused')
         ),
-        endpoint.description ? h('span', { class: 'muted' }, endpoint.description) : null,
-        h('div', { class: 'types' }, endpoint.eventTypes.map((t) => h('span', { class: 'type' }, t)))
+        h('span', { class: 'muted', style: 'overflow-wrap:anywhere' }, endpoint.url),
+        h('div', { class: 'types' }, endpoint.eventTypes.map((t) => h('span', { class: 'type' }, friendlyType(t))))
     );
 }
 
@@ -816,29 +921,24 @@ async function viewDeliveries(view, params)
     }
 
     const statusSelect = h('select', { id: 'fStatus', onchange: (e) => go({ status: e.target.value, page: '' }) },
-        [['', 'All statuses'], ['PENDING', 'Pending'], ['SUCCEEDED', 'Delivered'], ['DEAD', 'Dead']].map(([value, label]) =>
+        [['', 'All statuses'], ['PENDING', 'In progress'], ['SUCCEEDED', 'Delivered'], ['DEAD', 'Failed']].map(([value, label]) =>
             h('option', { value: value, selected: value === status }, label))
     );
     const endpointSelect = h('select', { id: 'fEndpoint', onchange: (e) => go({ endpointId: e.target.value, page: '' }) },
-        h('option', { value: '' }, 'All endpoints')
+        h('option', { value: '' }, 'All destinations')
     );
 
     view.append(
-        pageHead(status === 'DEAD' ? 'Dead letters' : 'Deliveries',
-            status === 'DEAD' ? 'Deliveries that ran out of attempts. Replay them once the receiver is fixed.' : 'Every delivery, newest first.'),
+        pageHead(status === 'DEAD' ? 'Failed messages' : 'Activity',
+            status === 'DEAD' ? 'These could not be delivered after 8 tries. Once the problem is fixed, press Try again.' : 'Every message that was sent, newest first.'),
         h('div', { class: 'filters' },
             h('div', null, h('label', { for: 'fStatus' }, 'Status'), statusSelect),
-            h('div', null, h('label', { for: 'fEndpoint' }, 'Endpoint'), endpointSelect)
+            h('div', null, h('label', { for: 'fEndpoint' }, 'Destination'), endpointSelect)
         ),
         h('section', { class: 'card flush', 'aria-label': 'Deliveries' }, tableBox, pager)
     );
 
-    api('GET', '/api/endpoints').then((result) => {
-        if (token !== routeToken || !result.ok) {
-            return;
-        }
-        result.data.forEach((e) => endpointSelect.append(h('option', { value: e.id, selected: e.id === endpointId }, e.url)));
-    });
+    let filterBuilt = false;
 
     async function refresh()
     {
@@ -846,16 +946,20 @@ async function viewDeliveries(view, params)
         if (status) { query += '&status=' + status; }
         if (endpointId) { query += '&endpointId=' + endpointId; }
 
-        const result = await api('GET', '/api/deliveries' + query);
+        const [result, known] = await Promise.all([api('GET', '/api/deliveries' + query), loadDestinations()]);
         if (token !== routeToken || !result.ok) {
             return;
+        }
+        if (known.ok && !filterBuilt) {
+            filterBuilt = true;
+            known.data.forEach((e) => endpointSelect.append(h('option', { value: e.id, selected: e.id === endpointId }, destName(e))));
         }
 
         const data = result.data;
         tableBox.replaceChildren(deliveryTable(data.items, (d) => replay(d, refresh)));
         pager.replaceChildren(
             h('button', { class: 'btn ghost small', type: 'button', disabled: page <= 0, onclick: () => go({ page: String(page - 1) }) }, 'Previous'),
-            h('span', null, data.totalElements + ' deliveries, page ' + (data.totalPages === 0 ? 0 : data.page + 1) + ' of ' + data.totalPages),
+            h('span', null, data.totalElements + (data.totalElements === 1 ? ' result, page ' : ' results, page ') + (data.totalPages === 0 ? 0 : data.page + 1) + ' of ' + data.totalPages),
             h('button', { class: 'btn ghost small', type: 'button', disabled: data.page + 1 >= data.totalPages, onclick: () => go({ page: String(page + 1) }) }, 'Next')
         );
     }
@@ -875,54 +979,60 @@ async function viewDelivery(view, id)
     async function refresh()
     {
         const [delivery, attempts] = await Promise.all([
-            api('GET', '/api/deliveries/' + id), api('GET', '/api/deliveries/' + id + '/attempts')
+            api('GET', '/api/deliveries/' + id), api('GET', '/api/deliveries/' + id + '/attempts'), loadDestinations()
         ]);
         if (token !== routeToken) {
             return;
         }
         if (!delivery.ok || !attempts.ok) {
             if (delivery.status !== 401) {
-                body.replaceChildren(pageHead('Delivery not found', 'It may have been deleted with its endpoint.', h('a', { class: 'btn ghost', href: '#/deliveries' }, 'Back to deliveries')));
+                body.replaceChildren(pageHead('Message not found', 'It may have been deleted along with its destination.', h('a', { class: 'btn ghost', href: '#/deliveries' }, 'Back to activity')));
                 stopPolling();
             }
             return;
         }
 
         const d = delivery.data;
-        // The API orders by attempt number. After a replay that interleaves rounds, so show them in time order.
+        // The API orders by attempt number. After a retry that interleaves rounds, so show them in time order.
         const rows = attempts.data.slice().sort((a, b) => new Date(a.attemptedAt) - new Date(b.attemptedAt));
+        const took = (ms) => (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s');
 
         body.replaceChildren(
-            h('div', null, h('a', { href: '#/deliveries' }, '\u2190 All deliveries')),
-            pageHead(d.eventType || 'Delivery', 'To ' + (d.endpointUrl || d.endpointId),
-                d.status === 'DEAD' ? h('button', { class: 'btn', type: 'button', onclick: () => replay(d, refresh) }, 'Replay delivery') : null),
-            h('section', { class: 'card', 'aria-label': 'Summary' },
+            h('div', null, h('a', { href: '#/deliveries' }, '\u2190 Back to activity')),
+            pageHead(friendlyType(d.eventType), 'Sent to ' + destLabel(d),
+                d.status === 'DEAD' ? h('button', { class: 'btn', type: 'button', onclick: () => replay(d, refresh) }, 'Try again') : null),
+            h('section', { class: 'card', 'aria-label': 'What happened' },
+                h('p', { class: 'bigstatus' }, pill(d.status), statusSentence(d)),
+                d.status === 'DEAD' ? h('p', { class: 'hint' }, 'Check that the receiving system is working, then press Try again.') : null,
                 h('dl', { class: 'kv' },
-                    h('dt', null, 'Status'), h('dd', null, pill(d.status)),
-                    h('dt', null, 'Attempts'), h('dd', null, String(d.attemptCount)),
-                    h('dt', null, d.status === 'PENDING' ? 'Next attempt' : 'Last updated'),
-                    h('dd', null, when(d.status === 'PENDING' ? d.nextAttemptAt : d.updatedAt)),
-                    h('dt', null, 'Last response'), h('dd', null, d.lastStatusCode ? 'HTTP ' + d.lastStatusCode : (d.lastError || 'none yet')),
+                    h('dt', null, 'Sent to'), h('dd', null, d.endpointUrl || destLabel(d)),
                     h('dt', null, 'Created'), h('dd', null, new Date(d.createdAt).toLocaleString()),
-                    h('dt', null, 'Delivery ID'), h('dd', null, h('code', null, d.id)),
-                    h('dt', null, 'Event ID'), h('dd', null, h('code', null, d.eventId))
+                    h('dt', null, d.status === 'PENDING' ? 'Next try' : 'Last updated'),
+                    h('dd', null, when(d.status === 'PENDING' ? d.nextAttemptAt : d.updatedAt))
+                ),
+                h('details', { class: 'tech' },
+                    h('summary', null, 'Technical details'),
+                    h('dl', { class: 'kv', style: 'margin-top:10px' },
+                        h('dt', null, 'Message type'), h('dd', null, h('code', null, d.eventType || 'unknown')),
+                        h('dt', null, 'Delivery ID'), h('dd', null, h('code', null, d.id)),
+                        h('dt', null, 'Event ID'), h('dd', null, h('code', null, d.eventId))
+                    )
                 )
             ),
-            h('section', { class: 'card flush', 'aria-label': 'Attempt log' },
-                h('div', { class: 'cardhead' }, h('h2', null, 'Attempt log')),
+            h('section', { class: 'card flush', 'aria-label': 'History' },
+                h('div', { class: 'cardhead' }, h('h2', null, 'History of tries')),
                 rows.length === 0
-                    ? h('p', { class: 'empty' }, 'No attempts yet. A worker will pick this up within a couple of seconds.')
+                    ? h('p', { class: 'empty' }, 'No tries yet. It will be sent within a couple of seconds.')
                     : h('div', { class: 'tablewrap' }, h('table', null,
-                        h('thead', null, h('tr', null, h('th', null, '#'), h('th', null, 'When'), h('th', null, 'Result'), h('th', null, 'Time taken'))),
+                        h('thead', null, h('tr', null, h('th', null, 'Try'), h('th', null, 'When'), h('th', null, 'Result'), h('th', null, 'Took'))),
                         h('tbody', null, rows.map((a) => h('tr', null,
                             h('td', null, a.attemptNumber),
                             h('td', { class: 'muted' }, new Date(a.attemptedAt).toLocaleTimeString() + ' (' + when(a.attemptedAt) + ')'),
                             h('td', null,
-                                a.statusCode
-                                    ? h('span', { class: 'pill ' + (a.statusCode >= 200 && a.statusCode < 300 ? 'SUCCEEDED' : 'DEAD') }, 'HTTP ' + a.statusCode)
-                                    : h('span', { class: 'pill DEAD' }, a.error || 'No response')
+                                h('span', { class: 'pill ' + (a.statusCode >= 200 && a.statusCode < 300 ? 'SUCCEEDED' : 'DEAD') }, explainResult(a.statusCode, a.error)),
+                                a.statusCode ? h('span', { class: 'muted' }, ' (HTTP ' + a.statusCode + ')') : null
                             ),
-                            h('td', { class: 'muted' }, a.durationMs + ' ms')
+                            h('td', { class: 'muted' }, took(a.durationMs))
                         )))
                     ))
             )
@@ -1159,10 +1269,10 @@ function demoSeed()
         id: demoUuid(), url: url, description: description, eventTypes: eventTypes,
         active: active, broken: broken, createdAt: at(-daysAgo * 86400000)
     });
-    const orders = endpoint('https://shop.example.com/hooks/orders', 'Order service', ['order.*'], true, false, 6);
-    const billing = endpoint('https://billing.example.com/webhooks', 'Billing service (currently failing)', ['invoice.*', 'order.created'], true, true, 5);
-    const audit = endpoint('https://audit.example.com/ingest', 'Audit log', ['*'], true, false, 4);
-    const crm = endpoint('https://old-crm.example.com/hook', 'Old CRM (paused)', ['customer.*'], false, false, 3);
+    const orders = endpoint('https://shop.example.com/hooks/orders', 'Shop orders', ['order.*'], true, false, 6);
+    const billing = endpoint('https://billing.example.com/webhooks', 'Accounting system (not responding)', ['invoice.*', 'order.created'], true, true, 5);
+    const audit = endpoint('https://audit.example.com/ingest', 'Record keeping', ['*'], true, false, 4);
+    const crm = endpoint('https://old-crm.example.com/hook', 'Old customer system (paused)', ['customer.*'], false, false, 3);
 
     const events = [];
     const deliveries = [];
