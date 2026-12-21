@@ -15,6 +15,12 @@ public record PageResponse<T>(
     long totalElements,
     int totalPages
 ) {
+    /** For when the items were built separately from the page, for example in one batch. */
+    public static <T> PageResponse<T> of(Page<?> page, List<T> items)
+    {
+        return new PageResponse<>(items, page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
+    }
+
     public static <E, T> PageResponse<T> from(Page<E> page, Function<E, T> mapper)
     {
         return new PageResponse<>(

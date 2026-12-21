@@ -5,6 +5,7 @@ import com.pigeonpost.delivery.DeliveryDtos.AttemptResponse;
 import com.pigeonpost.delivery.DeliveryDtos.DeliveryResponse;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -33,13 +34,15 @@ public class DeliveryController
         @RequestParam(required = false) DeliveryStatus status,
         @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return PageResponse.from(deliveryService.list(endpointId, status, pageable), DeliveryResponse::from);
+        Page<Delivery> page = deliveryService.list(endpointId, status, pageable);
+
+        return PageResponse.of(page, deliveryService.describe(page.getContent()));
     }
 
     @GetMapping("/{deliveryId}")
     public DeliveryResponse get(@PathVariable UUID deliveryId)
     {
-        return DeliveryResponse.from(deliveryService.get(deliveryId));
+        return deliveryService.describe(List.of(deliveryService.get(deliveryId))).get(0);
     }
 
     /** The delivery log: every HTTP attempt in order, with status code, error and timing. */
@@ -53,6 +56,6 @@ public class DeliveryController
     @PostMapping("/{deliveryId}/retry")
     public DeliveryResponse retry(@PathVariable UUID deliveryId)
     {
-        return DeliveryResponse.from(deliveryService.retry(deliveryId));
+        return deliveryService.describe(List.of(deliveryService.retry(deliveryId))).get(0);
     }
 }

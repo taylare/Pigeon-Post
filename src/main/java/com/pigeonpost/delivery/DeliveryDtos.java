@@ -14,6 +14,8 @@ public final class DeliveryDtos
         UUID id,
         UUID eventId,
         UUID endpointId,
+        String eventType,
+        String endpointUrl,
         DeliveryStatus status,
         int attemptCount,
         Instant nextAttemptAt,
@@ -22,12 +24,18 @@ public final class DeliveryDtos
         Instant createdAt,
         Instant updatedAt
     ) {
-        public static DeliveryResponse from(Delivery delivery)
+        /**
+         * @param eventType   the type of the event being delivered, so clients need no second lookup
+         * @param endpointUrl where it is being delivered to
+         */
+        public static DeliveryResponse from(Delivery delivery, String eventType, String endpointUrl)
         {
             return new DeliveryResponse(
                 delivery.getId(),
                 delivery.getEventId(),
                 delivery.getEndpointId(),
+                eventType,
+                endpointUrl,
                 delivery.getStatus(),
                 delivery.getAttemptCount(),
                 delivery.getNextAttemptAt(),

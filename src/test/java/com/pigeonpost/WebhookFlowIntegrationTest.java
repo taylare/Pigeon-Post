@@ -152,6 +152,12 @@ class WebhookFlowIntegrationTest extends PostgresIntegrationTest
         assertThat(delivery.get("status").asText()).isEqualTo("SUCCEEDED");
         assertThat(delivery.get("attemptCount").asInt()).isEqualTo(1);
 
+        // Lists and single lookups name the event type and receiver, so clients need no extra calls
+        assertThat(delivery.get("eventType").asText()).isEqualTo("order.created");
+        assertThat(delivery.get("endpointUrl").asText()).isEqualTo(receiver.url());
+        JsonNode single = getJson("/api/deliveries/" + delivery.get("id").asText());
+        assertThat(single.get("eventType").asText()).isEqualTo("order.created");
+
         JsonNode attempts = getJson("/api/deliveries/" + delivery.get("id").asText() + "/attempts");
         assertThat(attempts).hasSize(1);
         assertThat(attempts.get(0).get("statusCode").asInt()).isEqualTo(200);
