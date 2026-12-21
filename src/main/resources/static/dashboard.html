@@ -1075,6 +1075,325 @@ function viewEvents(view)
     );
 }
 
+/* ---------- Demo mode: a stand-in backend with sample data ---------- */
+
+/**
+ * A small in-browser replacement for the API, used by the "Try the demo" button.
+ * It keeps sample endpoints, events and deliveries in memory and moves deliveries along
+ * as time passes, so visitors can click everything without touching a real server.
+ * Every handler returns the same { status, ok, data } shape as api() does.
+ */
+const demo = {
+    data: null,
+    // Retries are sped up: one attempt this many milliseconds after the last, instead of 30s up to 1h
+    retryMs: 1500
+};
+
+const DEMO_TYPE_PATTERN = /^[a-z0-9_]+(\.[a-z0-9_]+)*$/;
+const DEMO_SUBSCRIPTION_PATTERN = /^(\*|[a-z0-9_]+(\.[a-z0-9_]+)*(\.\*)?)$/;
+
+function demoUuid()
+{
+    if (window.crypto && crypto.randomUUID) {
+        return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 3) | 8).toString(16);
+    });
+}
+
+function demoMatches(patterns, type)
+{
+    return patterns.some((pattern) =>
+        pattern === '*' || pattern === type || (pattern.endsWith('.*') && type.startsWith(pattern.slice(0, -1))));
+}
+
+/** Builds the starting data: four endpoints and a mix of delivered, dead and retrying deliveries. */
+function demoSeed()
+{
+    const now = Date.now();
+    const minute = 60000;
+    const at = (offsetMs) => new Date(now + offsetMs).toISOString();
+
+    const endpoint = (url, description, eventTypes, active, broken, daysAgo) => ({
+        id: demoUuid(), url: url, description: description, eventTypes: eventTypes,
+        active: active, broken: broken, createdAt: at(-daysAgo * 86400000)
+    });
+    const orders = endpoint('https://shop.example.com/hooks/orders', 'Order service', ['order.*'], true, false, 6);
+    const billing = endpoint('https://billing.example.com/webhooks', 'Billing service (currently failing)', ['invoice.*', 'order.created'], true, true, 5);
+    const audit = endpoint('https://audit.example.com/ingest', 'Audit log', ['*'], true, false, 4);
+    const crm = endpoint('https://old-crm.example.com/hook', 'Old CRM (paused)', ['customer.*'], false, false, 3);
+
+    const events = [];
+    const deliveries = [];
+
+    // outcome: 'ok' delivered first time, 'dead' failed all 8 attempts, 'retrying' failing and still being retried
+    function addDelivery(event, target, outcome)
+    {
+        const created = new Date(event.createdAt).getTime();
+        const delivery = {
+            id: demoUuid(), eventId: event.id, endpointId: target.id, status: 'SUCCEEDED', attemptCount: 1,
+            nextAttemptAt: null, lastStatusCode: 200, lastError: null, createdAt: event.createdAt, updatedAt: at(created - now + 1500),
+            failing: false, attempts: []
+        };
+
+        if (outcome === 'ok') {
+            delivery.attempts.push({ attemptNumber: 1, statusCode: 200, error: null, durationMs: 40 + Math.floor(Math.random() * 100), attemptedAt: at(created - now + 1200) });
+        } else {
+            // Waits that roughly double each time, like the real backoff
+            const waits = [0, 20, 45, 90, 180, 360, 720, 1440];
+            const made = outcome === 'dead' ? 8 : 3;
+            let when = created;
+            for (let n = 1; n <= made; n += 1) {
+                when += waits[n - 1] * 1000 + 1200;
+                const timedOut = n === 3 || n === 6;
+                delivery.attempts.push({
+                    attemptNumber: n, statusCode: timedOut ? null : 500, error: timedOut ? 'Request timed out after 10s' : null,
+                    durationMs: timedOut ? 10000 : 60 + n * 9, attemptedAt: new Date(when).toISOString()
+                });
+            }
+            const last = delivery.attempts[made - 1];
+            delivery.attemptCount = made;
+            delivery.lastStatusCode = last.statusCode;
+            delivery.lastError = last.error;
+            delivery.updatedAt = last.attemptedAt;
+            delivery.failing = true;
+            delivery.status = outcome === 'dead' ? 'DEAD' : 'PENDING';
+            delivery.nextAttemptAt = outcome === 'dead' ? null : at(2500);
+        }
+        deliveries.push(delivery);
+    }
+
+    function addEvent(type, minutesAgo, billingOutcome)
+    {
+        const event = { id: demoUuid(), type: type, createdAt: at(-minutesAgo * minute) };
+        events.push(event);
+        if (demoMatches(orders.eventTypes, type)) { addDelivery(event, orders, 'ok'); }
+        if (demoMatches(audit.eventTypes, type)) { addDelivery(event, audit, 'ok'); }
+        if (demoMatches(billing.eventTypes, type)) { addDelivery(event, billing, billingOutcome || 'ok'); }
+    }
+
+    addEvent('order.created', 140, 'dead');
+    addEvent('invoice.paid', 118, 'dead');
+    addEvent('order.shipped', 96);
+    addEvent('order.created', 63, 'dead');
+    addEvent('invoice.paid', 41, 'dead');
+    addEvent('order.created', 18, 'dead');
+    addEvent('order.shipped', 9);
+    addEvent('invoice.paid', 2, 'retrying');
+
+    return { endpoints: [orders, billing, audit, crm], events: events, deliveries: deliveries, keys: {} };
+}
+
+/** Runs any attempt that is due. Called on every request, so deliveries move on while the page is open. */
+function demoTick()
+{
+    const now = Date.now();
+
+    demo.data.deliveries.forEach((delivery) => {
+        let guard = 0;
+        while (delivery.status === 'PENDING' && new Date(delivery.nextAttemptAt).getTime() <= now && guard < 10) {
+            guard += 1;
+            // Stamp the attempt with the time it was due, so catching up still shows spaced-out times
+            const dueAt = new Date(delivery.nextAttemptAt).getTime();
+            const number = delivery.attemptCount + 1;
+            const failed = delivery.failing;
+
+            delivery.attempts.push({
+                attemptNumber: number, statusCode: failed ? 500 : 200, error: null,
+                durationMs: 40 + Math.floor(Math.random() * 90), attemptedAt: new Date(dueAt).toISOString()
+            });
+            delivery.attemptCount = number;
+            delivery.lastStatusCode = failed ? 500 : 200;
+            delivery.lastError = null;
+            delivery.updatedAt = new Date(dueAt).toISOString();
+
+            if (!failed) {
+                delivery.status = 'SUCCEEDED';
+                delivery.nextAttemptAt = null;
+            } else if (number >= 8) {
+                delivery.status = 'DEAD';
+                delivery.nextAttemptAt = null;
+            } else {
+                delivery.nextAttemptAt = new Date(dueAt + demo.retryMs).toISOString();
+            }
+        }
+    });
+}
+
+/** The shape the real API returns for a delivery: no internals, plus event type and receiver URL. */
+function demoDeliveryView(delivery)
+{
+    const event = demo.data.events.find((e) => e.id === delivery.eventId);
+    const target = demo.data.endpoints.find((e) => e.id === delivery.endpointId);
+    return {
+        id: delivery.id, eventId: delivery.eventId, endpointId: delivery.endpointId,
+        eventType: event ? event.type : null, endpointUrl: target ? target.url : null,
+        status: delivery.status, attemptCount: delivery.attemptCount, nextAttemptAt: delivery.nextAttemptAt,
+        lastStatusCode: delivery.lastStatusCode, lastError: delivery.lastError,
+        createdAt: delivery.createdAt, updatedAt: delivery.updatedAt
+    };
+}
+
+function demoEndpointView(target, withSecret)
+{
+    const view = {
+        id: target.id, url: target.url, description: target.description, eventTypes: target.eventTypes,
+        active: target.active, createdAt: target.createdAt
+    };
+    if (withSecret) {
+        view.signingSecret = target.signingSecret;
+    }
+    return view;
+}
+
+function demoHandle(method, path, body, headers)
+{
+    demoTick();
+
+    const url = new URL(path, 'http://demo.local');
+    const route = url.pathname;
+    const query = url.searchParams;
+    const store = demo.data;
+    const now = Date.now();
+
+    const ok = (data, status) => ({ status: status || 200, ok: true, data: data });
+    const fail = (status, title, detail, errors) =>
+        ({ status: status, ok: false, data: Object.assign({ title: title, status: status, detail: detail }, errors ? { errors: errors } : {}) });
+
+    if (method === 'GET' && route === '/api/stats') {
+        const count = (status) => store.deliveries.filter((d) => d.status === status).length;
+        return ok({
+            pending: count('PENDING'), succeeded: count('SUCCEEDED'), dead: count('DEAD'),
+            activeEndpoints: store.endpoints.filter((e) => e.active).length, totalEndpoints: store.endpoints.length,
+            eventsLast24h: store.events.filter((e) => now - new Date(e.createdAt).getTime() < 86400000).length
+        });
+    }
+
+    if (method === 'GET' && route === '/api/deliveries') {
+        const size = Math.min(100, parseInt(query.get('size') || '20', 10) || 20);
+        const page = Math.max(0, parseInt(query.get('page') || '0', 10) || 0);
+        const rows = store.deliveries
+            .filter((d) => !query.get('status') || d.status === query.get('status'))
+            .filter((d) => !query.get('endpointId') || d.endpointId === query.get('endpointId'))
+            .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+        return ok({
+            items: rows.slice(page * size, page * size + size).map(demoDeliveryView),
+            page: page, size: size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size)
+        });
+    }
+
+    const deliveryMatch = route.match(/^\/api\/deliveries\/([^/]+)(\/attempts|\/retry)?$/);
+    if (deliveryMatch) {
+        const delivery = store.deliveries.find((d) => d.id === deliveryMatch[1]);
+        if (!delivery) {
+            return fail(404, 'Not Found', 'Delivery ' + deliveryMatch[1] + ' not found');
+        }
+        if (method === 'GET' && !deliveryMatch[2]) {
+            return ok(demoDeliveryView(delivery));
+        }
+        if (method === 'GET' && deliveryMatch[2] === '/attempts') {
+            return ok(delivery.attempts.slice().sort((a, b) => a.attemptNumber - b.attemptNumber));
+        }
+        if (method === 'POST' && deliveryMatch[2] === '/retry') {
+            if (delivery.status !== 'DEAD') {
+                return fail(409, 'Conflict', 'Only dead deliveries can be retried; this one is ' + delivery.status);
+            }
+            // The receiver is treated as fixed, so the replay succeeds
+            delivery.status = 'PENDING';
+            delivery.attemptCount = 0;
+            delivery.failing = false;
+            delivery.lastError = null;
+            delivery.nextAttemptAt = new Date(now + 900).toISOString();
+            delivery.updatedAt = new Date(now).toISOString();
+            return ok(demoDeliveryView(delivery));
+        }
+    }
+
+    if (route === '/api/endpoints' && method === 'GET') {
+        return ok(store.endpoints.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map((e) => demoEndpointView(e, false)));
+    }
+
+    if (route === '/api/endpoints' && method === 'POST') {
+        const target = (body && body.url) || '';
+        if (!/^https?:\/\//i.test(target)) {
+            return fail(400, 'Bad Request', 'URL must start with http:// or https://');
+        }
+        if (/^https?:\/\/(localhost|127\.|10\.|192\.168\.|169\.254\.)/i.test(target)) {
+            return fail(400, 'Bad Request', 'URL points at a private or internal address, which is not allowed.');
+        }
+        const types = (body.eventTypes || []).length ? body.eventTypes : ['*'];
+        const badType = types.findIndex((t) => !DEMO_SUBSCRIPTION_PATTERN.test(t));
+        if (badType >= 0) {
+            return fail(400, 'Bad Request', 'Validation failed', { ['eventTypes[' + badType + ']']: "must look like '*', 'order.created' or 'order.*'" });
+        }
+        const created = {
+            id: demoUuid(), url: target, description: body.description || null, eventTypes: types, active: true, broken: false,
+            createdAt: new Date(now).toISOString(), signingSecret: 'whsec_' + demoUuid().replace(/-/g, '') + demoUuid().replace(/-/g, '').slice(0, 16)
+        };
+        store.endpoints.push(created);
+        return ok(demoEndpointView(created, true), 201);
+    }
+
+    const endpointMatch = route.match(/^\/api\/endpoints\/([^/]+)$/);
+    if (endpointMatch) {
+        const target = store.endpoints.find((e) => e.id === endpointMatch[1]);
+        if (!target) {
+            return fail(404, 'Not Found', 'Endpoint ' + endpointMatch[1] + ' not found');
+        }
+        if (method === 'GET') {
+            return ok(demoEndpointView(target, false));
+        }
+        if (method === 'PATCH') {
+            target.active = Boolean(body && body.active);
+            return ok(demoEndpointView(target, false));
+        }
+        if (method === 'DELETE') {
+            store.endpoints = store.endpoints.filter((e) => e.id !== target.id);
+            store.deliveries = store.deliveries.filter((d) => d.endpointId !== target.id);
+            return ok(null, 204);
+        }
+    }
+
+    if (route === '/api/events' && method === 'POST') {
+        const type = (body && body.type) || '';
+        if (!DEMO_TYPE_PATTERN.test(type)) {
+            return fail(400, 'Bad Request', 'Validation failed', { type: "must be lowercase dot-separated words, like 'order.created'" });
+        }
+        if (body.data === undefined || body.data === null) {
+            return fail(400, 'Bad Request', 'Validation failed', { data: 'must not be null' });
+        }
+
+        const key = headers && headers['Idempotency-Key'];
+        if (key && store.keys[key]) {
+            return ok(Object.assign({}, store.keys[key], { duplicate: true }), 200);
+        }
+
+        const event = { id: demoUuid(), type: type, createdAt: new Date(now).toISOString() };
+        store.events.push(event);
+
+        let created = 0;
+        store.endpoints.filter((e) => e.active && demoMatches(e.eventTypes, type)).forEach((target) => {
+            store.deliveries.push({
+                id: demoUuid(), eventId: event.id, endpointId: target.id, status: 'PENDING', attemptCount: 0,
+                nextAttemptAt: new Date(now + 900).toISOString(), lastStatusCode: null, lastError: null,
+                createdAt: event.createdAt, updatedAt: event.createdAt, failing: target.broken, attempts: []
+            });
+            created += 1;
+        });
+
+        const response = { id: event.id, type: type, createdAt: event.createdAt, deliveriesCreated: created, duplicate: false };
+        if (key) {
+            store.keys[key] = response;
+        }
+        return ok(response, 201);
+    }
+
+    return fail(404, 'Not Found', 'The demo has no route for ' + method + ' ' + route);
+}
+
 /* ---------- Start ---------- */
 
 session.key = loadKey();
